@@ -246,6 +246,53 @@ def offline():
     for f in (saga, made):
         f.unlink()
 
+    print("\n== D700 din XML: formularul ANAF colorat, completat și validat de scripturile lui ==")
+    import xfafill
+    import xfascript
+    try:
+        xfascript.node_binary()
+        has_node = True
+    except xfascript.ScriptError:
+        has_node = False
+        print("  (fără Node.js: formularul colorat nu se poate face aici)")
+    if has_node:
+        publish(PORT, {"D300": ("J1.0.0", "P1.0.0", 1), "D112": ("J1.0.0", "P1.0.0", 1), "D390": ("J1.0.0", "P1.0.0", 1),
+                       "D700": ("J1.0.0", "P1.0.0", 1)})
+        anaf.versions(force=True)
+        os.environ["FX_XFA_FORMS"] = str(ROOT / "tests" / "data")
+        attrs = ('an="2026" luna="12" nume_decl="TEST" pren_decl="REPREZENTANT" func_decl="ADMINISTRATOR" felD="2" '
+                 'cif="14626749" den="GARAGE BAVARIA TEST" dec_inreg="010" {iv}Bifa_A="0" Bifa_B="1" Bifa_C="0" Bifa_D="0" '
+                 'Bifa_E="0" Bifa_F="0" Bifa_G="0" Bifa_B1="0" Bifa_B2="0" Bifa_B3="0" Bifa_B4="0" Bifa_B5="0" Bifa_B6="0" '
+                 'Bifa_B7="1" Bifa_B8="0" Bifa_7b="3" CifAf_7b="100000" Per_7b="02" totalPlata_A="1"')
+        # spațiul de nume v1: cel pe care îl acceptă validatorul de test (tests/fake_duk.py)
+        d700 = docs / "D700_test.xml"
+        d700.write_text(f'<?xml version="1.0" encoding="UTF-8"?>\n<D700 xmlns="mfp:anaf:dgti:d700:declaratie:v1" '
+                        f'{attrs.format(iv="Bifa_IV=\"1\" Bifa_contab=\"2\" ")} />\n', encoding="utf-8")
+        r = anaf.process(str(d700), "")
+        made = docs / "D700_test.pdf"
+        check("XML valid -> formularul colorat lângă XML (nu PDF-ul alb-negru)", r["status"] == "ok" and r["pdf"] == str(made)
+              and made.is_file() and "colorat" in r["note"], r)
+        check("de semnat: formularul, în caseta lui „Semnatura” („auto”)", r["sign"] == {"path": str(made), "place": "auto"}, r["sign"])
+        check("rezultatul spune universalCode-ul și ce a scris doar formularul",
+              r["form"]["universal_code"] == "D700_A1.0.0" and r["form"]["added"].get("Bifa_III") == "0", r.get("form"))
+        with fitz.open(made) as d:
+            # XML-ul scris de formular are spațiul de nume al formularului (v4), pe care DUK-ul de test nu-l știe:
+            # validarea lui cu DUK-ul adevărat e în tests/test_xfafill.py --live
+            check("formularul are D700.xml atașat, scris de formular (v4)", d.embfile_names() == ["D700.xml"]
+                  and b'xmlns="mfp:anaf:dgti:d700:declaratie:v4"' in d.embfile_get("D700.xml"))
+        made.unlink()
+        bare = docs / "D700_fara_cap4.xml"
+        bare.write_text(f'<?xml version="1.0" encoding="UTF-8"?>\n<D700 xmlns="mfp:anaf:dgti:d700:declaratie:v1" '
+                        f'{attrs.format(iv="")} />\n', encoding="utf-8")
+        r = anaf.process(str(bare), "")
+        check("formularul refuză (cap. IV) -> PDF-ul alb-negru, cu motivul spus",
+              r["pdf"] == str(bare.with_suffix(".pdf")) and r["sign"]["place"] is None and "cap.IV" in r["note"]
+              and "alb-negru" in r["note"], r)
+        check("…și erorile formularului în rezultat", any("cap.IV" in e for e in r["form"]["errors"]), r.get("form"))
+        for f in (d700, bare, bare.with_suffix(".pdf")):
+            f.unlink(missing_ok=True)
+        del os.environ["FX_XFA_FORMS"]
+
     print("\n== actualizarea: cel mult o dată pe zi ==")
     HITS.clear()
     r = anaf.process(str(good))
