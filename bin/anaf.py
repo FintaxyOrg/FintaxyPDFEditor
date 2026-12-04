@@ -424,6 +424,37 @@ def _clean_old_work():
         pass
 
 
+def _colored(src: Path, code: str, res: dict) -> bool:
+    """D700 (xfafill.FORMS): din XML-ul valid se face formularul ANAF colorat, completat și validat de scripturile
+    lui, ca în Adobe, în locul PDF-ului alb-negru al validatorului. Când nu se poate (erorile formularului, fără
+    Node.js, fără internet), res["form_note"] spune de ce și rămâne PDF-ul alb-negru."""
+    import xfafill
+    if code not in xfafill.FORMS:
+        return False
+    _say(f"Completez formularul {code} colorat și îl validez cu scripturile lui…")
+    try:
+        import localtools
+        target = src.with_suffix(".pdf")
+        if target.exists():
+            target = localtools.free_name(src.parent, src.stem, ".pdf")
+        made = xfafill.colored_pdf(str(src), code, target)
+    except (xfafill.FillError, xfafill.xfascript.ScriptError, OSError) as err:
+        res["form_note"] = f"Formularul colorat nu a putut fi făcut: {err}"
+        return False
+    res["form"] = {"errors": made.errors, "differences": made.differences, "added": made.added,
+                   "universal_code": made.universal_code}
+    if not made.pdf:
+        why = made.errors or made.differences
+        res["form_note"] = ("Formularul colorat nu a trecut de validarea lui: " + "; ".join(why[:6])
+                            + (" — completează datele în XML (sau în formular, în Adobe)." if made.errors else ""))
+        return False
+    res["pdf"] = str(target)
+    res["sign"] = {"path": str(target), "place": "auto"}
+    res["note"] = (f"Formularul ANAF colorat ({made.universal_code}) a fost completat din XML și validat de scripturile "
+                   f"lui, cu XML-ul atașat: {target.name} — semnează-l mai jos (în caseta „Semnatura”).")
+    return True
+
+
 def process(path: str, decl: str = "", make_pdf: bool = True, option: int = 0) -> dict:
     """Validează o declarație (XML sau PDF cu XML atașat) și, pentru un XML fără erori, face PDF-ul lângă el.
 
@@ -493,6 +524,8 @@ def process(path: str, decl: str = "", make_pdf: bool = True, option: int = 0) -
                                "de contabilitate (ex. adresa / CAEN-ul firmei) și generează din nou declarația.")
             elif good and is_pdf:
                 res["sign"] = {"path": str(src), "place": "auto"}
+            elif good and want_pdf and _colored(src, code, res):
+                pass  # formularul ANAF colorat, completat din XML și validat de scripturile lui (xfafill)
             elif good and want_pdf:
                 made = work / "declaratie.pdf"
                 if not made.is_file() or res.get("pdfError"):
@@ -507,6 +540,9 @@ def process(path: str, decl: str = "", make_pdf: bool = True, option: int = 0) -
                     os.replace(tmp, target)
                     res["pdf"] = str(target)
                     res["sign"] = {"path": str(target), "place": None}
+                if res.get("form_note"):
+                    res["note"] = (res["form_note"] + " Am făcut PDF-ul alb-negru al validatorului ANAF."
+                                   + (" " + res["note"] if res.get("note") else ""))
             return res
         finally:
             if work is not None:
