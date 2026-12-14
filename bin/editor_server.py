@@ -76,7 +76,7 @@ def darken_text(pix: fitz.Pixmap, page: fitz.Page, z: float) -> bytes:
     puțin peste Adobe. Albul, culorile (fundalul albastru al câmpurilor, roșul, butoanele) și griul deschis al
     totalurilor rămân cum sunt."""
     import numpy as np
-    a = np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width, pix.n)[..., :3].astype(np.float32)
+    a = np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width, pix.n)[..., :3]
     k = np.zeros(a.shape[:2], np.float32)  # 0 = neatins
     for block in page.get_text("dict")["blocks"]:
         for line in block.get("lines", []):
@@ -84,10 +84,15 @@ def darken_text(pix: fitz.Pixmap, page: fitz.Page, z: float) -> bytes:
                 bold = span["flags"] & 16 or "bold" in span["font"].lower()
                 r = fitz.IRect(fitz.Rect(span["bbox"]) * fitz.Matrix(z, z)) & fitz.IRect(0, 0, pix.width, pix.height)
                 k[r.y0:r.y1, r.x0:r.x1] = 0.5 if bold else 1.5
-    hi, lo = a.max(axis=2), a.min(axis=2)
-    ink = (k > 0) & (hi < 210) & (hi - lo < 40)
-    f = np.where(ink, (a.mean(axis=2) / 210.0) ** k, 1.0)[..., None]
-    out = np.clip(a * f, 0, 255).astype(np.uint8)
+    # În octeți și doar pe pixelii de cerneală: aceeași imagine, octet cu octet, ca socotit în virgulă mobilă pe toată
+    # pagina, de ~2 ori mai repede (o pagină de 1400 px: 0,35 s -> 0,17 s; MuPDF o desenează în 0,013 s)
+    r, g, bl = a[..., 0], a[..., 1], a[..., 2]
+    hi, lo = np.maximum(np.maximum(r, g), bl), np.minimum(np.minimum(r, g), bl)
+    ink = np.nonzero((k > 0) & (hi < 210) & (hi - lo < 40))
+    vals = a[ink].astype(np.float32)
+    f = (vals.mean(axis=1) / 210.0) ** k[ink]
+    out = a.copy()
+    out[ink] = np.clip(vals * f[:, None], 0, 255).astype(np.uint8)
     # Literele lui Adobe sunt și mai nete (le aliniază la pixeli); o ascuțire ușoară, doar pe rândurile de text, le
     # aduce aproape: claritatea măsurată pe un titlu urcă de la 54 la ~61 (Adobe 58, cu ecranul tău).
     from PIL import Image, ImageFilter
@@ -107,12 +112,13 @@ def view_doc(path: str) -> fitz.Document:
     return open_doc(str(pv)) if pv else open_doc(path)
 
 
-def xfa_preview(path: str):
-    """Calea PDF-ului de vizualizare, dacă fișierul e un formular XFA dinamic; altfel None."""
+def xfa_preview(path: str, printing: bool = False):
+    """Calea PDF-ului de vizualizare, dacă fișierul e un formular XFA dinamic; altfel None. printing=True: varianta
+    de tipar (fără butoanele de pe ecran și fără fundalul albastru al câmpurilor, ca la tipărirea din Adobe)."""
     try:
         import xfaview
         if xfaview.needs(open_doc(path)):
-            return xfaview.preview(path)
+            return xfaview.preview(path, printing=printing)
     except Exception:  # fără Edge sau fără pdf.js: rămâne pagina din fișier, ca înainte
         traceback.print_exc()
     return None
@@ -125,10 +131,20 @@ def is_xfa_view(path: str) -> bool:
 XFA_LOCKED = "Formularul inteligent (XFA) nu se poate modifica aici: îl citești, îl printezi și îl semnezi electronic."
 
 
+def xfa_prepare(path: str) -> str:
+    import xfaprep
+    return xfaprep.kind(path)
+
+
 def xfa_sigfields(doc) -> list:
     import xfasign
     signed = {f["name"] for f in fx_sign.signature_fields(doc) if f["signed"]}
     return [f for f in xfasign.fields(doc) if f["name"] not in signed]
+
+
+def md_source(path: str):
+    import mdview
+    return mdview.source(path)
 
 
 def doc_info(path: str) -> dict:
@@ -137,7 +153,9 @@ def doc_info(path: str) -> dict:
         view = view_doc(path)
         xfa = fx_sign.is_xfa(doc)
         return {
-            "path": str(Path(path)), "name": Path(path).name, "dir": str(Path(path).parent),
+            "path": str(Path(path)), "name": md_source(path).name if md_source(path) else Path(path).name,
+            # PDF-ul de citit al unui .md stă în folderul aplicației: omul lucrează în folderul fișierului lui
+            "dir": str(fx_sign.home_dir(Path(path))), "mdSource": str(md_source(path) or ""),
             "pages": [{"w": p.rect.width, "h": p.rect.height, "rot": p.rotation} for p in view],
             # Formular XFA dinamic: paginile vin din PDF-ul de vizualizare, deci documentul e doar-citire aici.
             "xfaView": view is not doc,
@@ -145,6 +163,8 @@ def doc_info(path: str) -> dict:
             "sigfields": fx_sign.signature_fields(doc),
             # Formular XFA dinamic: casetele de semnătură din formular (semnătura vizibilă, ca în Acrobat), nesemnate.
             "xfaSigfields": xfa_sigfields(doc) if view is not doc else [],
+            # D300 inteligent nevalidat, fără XML (scos din SAGA Web): se poate valida aici, ca în Adobe
+            "xfaPrepare": xfa_prepare(path) if view is not doc else "",
             # Formularele XFA (ANAF) se completează în programul lor: Adobe citește datele din XFA, nu din câmpuri.
             "xfa": xfa, "fields": 0 if xfa else sum(1 for p in doc for w in p.widgets()
                                                     if w.field_type in fx_sign.FIELD_KINDS and not w.field_flags & 1),
@@ -219,8 +239,8 @@ PRINTS: dict = {}
 
 def print_prepare(path: str, items: list) -> dict:
     with LOCK:
-        if is_xfa_view(path):  # formular XFA dinamic: se tipărește ce se vede, adică PDF-ul de vizualizare
-            path, items = str(xfa_preview(path)), []
+        if is_xfa_view(path):  # formular XFA dinamic: se tipărește varianta de tipar a PDF-ului de vizualizare
+            path, items = str(xfa_preview(path, printing=True) or xfa_preview(path)), []
         doc = fitz.open(stream=Path(path).read_bytes(), filetype="pdf")
         if items and not fx_sign.is_signed(doc):
             fx_sign.apply_items(doc, items, sig_indexes(items))
@@ -744,7 +764,7 @@ def run_tool(body: dict) -> dict:
     remote = urllib.parse.unquote(m.group(1)) if m else ""
     ext = Path(remote).suffix.lower() or EXT.get(ctype) or mimetypes.guess_extension(ctype) or ".bin"
     suffix = re.sub(r"[^\w-]+", "-", body.get("suffix") or "rezultat").strip("-")
-    folder = src.parent
+    folder = fx_sign.home_dir(src)
     stem = src.stem
     if not body.get("usesDocument", True):
         # Conversie din alt fișier: rezultatul ia numele fișierului convertit, în folderul PDF-ului deschis.
@@ -958,6 +978,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not path.startswith("/api/") or not self.authorized(q):
                 return None if path.startswith("/api/") else self.send(404, "text/plain", b"")
             if path == "/api/doc":
+                import mdview
+                if mdview.is_doc(q["path"]):
+                    # Fișier Markdown sau Word: editorul primește PDF-ul lui de citit (și calea acestuia, cu care lucrează mai departe)
+                    return self.json(doc_info(str(mdview.preview(q["path"]))))
                 return self.json(doc_info(q["path"]))
             if path == "/api/page":
                 return self.send(200, "image/png", page_png(q["path"], int(q["n"]), int(q.get("w", 1600))), cache=True)

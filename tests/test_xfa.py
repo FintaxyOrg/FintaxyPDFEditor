@@ -30,7 +30,11 @@ XDP_OPEN = '<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/">'
 XDP_CLOSE = "</xdp:xdp>"
 TEMPLATE = """<template xmlns="http://www.xfa.org/schema/xfa-template/3.3/">
 <subform name="form1" layout="tb" locale="ro_RO">
-<pageSet><pageArea name="Page1" id="Page1"><contentArea x="36pt" y="36pt" w="523pt" h="770pt"/><medium stock="a4" short="595pt" long="842pt"/></pageArea></pageSet>
+<pageSet><pageArea name="Page1" id="Page1"><contentArea x="36pt" y="36pt" w="523pt" h="770pt"/><medium stock="a4" short="595pt" long="842pt"/>
+<field name="nr_pagina" access="readOnly" x="430pt" y="812pt" w="120pt" h="20pt"><ui><numericEdit><border><edge/></border></numericEdit></ui><caption reserve="40pt"><value><text>PAG</text></value></caption><font typeface="Times New Roman" size="10pt"/><value><decimal fracDigits="0"/></value><bind match="none"/><event activity="ready" ref="$layout"><script contentType="application/x-javascript">//this.rawValue = (xfa.layout.page(this)-1);
+this.rawValue = (xfa.layout.page(this) + 10);</script></event></field>
+<field name="total_pagini" access="readOnly" x="36pt" y="812pt" w="200pt" h="20pt"><ui><textEdit><border><edge/></border></textEdit></ui><caption reserve="100pt"><value><text>TOTAL PAGINI</text></value></caption><font typeface="Times New Roman" size="10pt"/><bind match="none"/><event activity="ready" ref="$layout"><script contentType="application/x-javascript">this.rawValue = xfa.layout.pageCount() + 5;</script></event></field>
+</pageArea></pageSet>
 <subform name="p1" w="523pt" h="770pt">
 <draw name="titlu" x="10pt" y="10pt" w="480pt" h="30pt"><ui><textEdit/></ui><value><text>FORMULAR DE TEST XFA</text></value><font typeface="Arial" size="18pt" weight="bold"/></draw>
 <field name="cui" x="10pt" y="70pt" w="300pt" h="24pt"><ui><textEdit><border><edge/></border></textEdit></ui><caption placement="left" reserve="120pt"><value><text>Cod fiscal</text></value><font typeface="Arial" size="10pt"/></caption><value><text>12345678</text></value><font typeface="Arial" size="11pt"/><bind match="dataRef" ref="$.cui"/></field>
@@ -46,12 +50,25 @@ TEMPLATE = """<template xmlns="http://www.xfa.org/schema/xfa-template/3.3/">
 <draw name="sigla" x="10pt" y="350pt" w="80pt" h="40pt"><value><image contentType="image/bmp" aspect="none">%BMP%</image></value></draw>
 </subform>
 <subform name="p2" w="523pt" h="770pt"><break before="pageArea"/>
+<draw name="ajutor" relevant="-print" x="10pt" y="60pt" w="480pt" h="20pt"><ui><textEdit/></ui><value><text>DOAR PE ECRAN</text></value><font typeface="Arial" size="12pt"/></draw>
+<field name="buton" relevant="-print" x="10pt" y="90pt" w="200pt" h="24pt"><ui><textEdit><border><edge/></border></textEdit></ui><font typeface="Arial" size="10pt"/><value><text>VALIDARE</text></value><bind match="none"/></field>
 <draw name="pagina2" x="10pt" y="10pt" w="480pt" h="30pt"><ui><textEdit/></ui><value><text>PAGINA A DOUA</text></value><font typeface="Arial" size="14pt"/></draw>
+<field name="tip" x="400pt" y="10pt" w="60pt" h="20pt"><ui><textEdit/></ui><font typeface="Arial" size="10pt"/></field>
+<subform name="secA" x="10pt" y="130pt" w="300pt" h="20pt"><draw x="0pt" y="0pt" w="300pt" h="20pt"><ui><textEdit/></ui><value><text>SECTIUNEA ALFA</text></value><font typeface="Arial" size="11pt"/></draw><event activity="initialize"><script contentType="application/x-javascript">if (this.parent.tip.rawValue == "1") this.presence = "visible"; else this.presence = "hidden";</script></event></subform>
+<subform name="secB" x="10pt" y="160pt" w="300pt" h="20pt"><draw x="0pt" y="0pt" w="300pt" h="20pt"><ui><textEdit/></ui><value><text>SECTIUNEA BETA</text></value><font typeface="Arial" size="11pt"/></draw><event activity="initialize"><script contentType="application/x-javascript">//this.presence = "visible";
+if (tip.rawValue == "2") this.presence = "visible"; else this.presence = "hidden";</script></event></subform>
+<subform name="secC" x="10pt" y="190pt" w="300pt" h="20pt"><draw x="0pt" y="0pt" w="300pt" h="20pt"><ui><textEdit/></ui><value><text>SECTIUNEA GAMA</text></value><font typeface="Arial" size="11pt"/></draw><event activity="initialize"><script contentType="application/x-javascript">this.presence = "hidden"; nuExista.camp.rawValue = 1;</script></event></subform>
+<subform name="secD" x="10pt" y="220pt" w="300pt" h="20pt"><draw x="0pt" y="0pt" w="300pt" h="20pt"><ui><textEdit/></ui><value><text>SECTIUNEA DELTA</text></value><font typeface="Arial" size="11pt"/></draw></subform>
 </subform>
 </subform>
 </template>"""
+# starea salvată de Adobe (pachetul „form”): secD ascunsă (de un click), secA ascunsă dar scriptul ei initialize
+# o arată din nou după datele de acum
+FORM_STATE = ('<form xmlns="http://www.xfa.org/schema/xfa-form/2.8/"><subform name="form1"><subform name="p2">'
+              '<subform name="secA" presence="hidden"/><subform name="secD" presence="hidden"/></subform></subform></form>')
 DATASETS = ('<xfa:datasets xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/"><xfa:data><form1><cui>12345678</cui>'
-            "<denumire>EXEMPLU TEST SRL</denumire><suma>27525.5</suma><cif>4365</cif><bifa>1</bifa></form1></xfa:data>"
+            "<denumire>EXEMPLU TEST SRL</denumire><suma>27525.5</suma><cif>4365</cif><bifa>1</bifa><p2><tip>1</tip></p2>"
+            "</form1></xfa:data>"
             "</xfa:datasets>")
 
 
@@ -88,7 +105,7 @@ def make_xfa(path: Path):
     page.insert_text((72, 130), "If this message is not eventually replaced by the proper contents of the document,", fontsize=9)
     page.insert_text((72, 144), "your PDF viewer may not be able to display this type of document.", fontsize=9)
     packets = []  # ca în fișierele ANAF: XFA e o listă de bucăți numite, fiecare în fluxul ei
-    for name, body in (("xdp:xdp", XDP_OPEN), ("template", TEMPLATE), ("datasets", DATASETS), ("</xdp:xdp>", XDP_CLOSE)):
+    for name, body in (("xdp:xdp", XDP_OPEN), ("template", TEMPLATE), ("datasets", DATASETS), ("form", FORM_STATE), ("</xdp:xdp>", XDP_CLOSE)):
         x = doc.get_new_xref()
         doc.update_object(x, "<<>>")
         doc.update_stream(x, body.encode("utf-8"))
@@ -152,7 +169,38 @@ def main():
         diag = {(it[2].x - it[1].x) * (it[2].y - it[1].y) > 0 for it in lines
                 if abs(abs(it[2].x - it[1].x) - abs(it[2].y - it[1].y)) < 0.5 and abs(it[2].x - it[1].x) > 2}
         check("bifa e ca în Adobe: pătrat cu X (nu bifa rotunjită a browserului)", diag == {True, False}, lines[:4])
+        def after(pg, caption):  # cuvântul de după eticheta câmpului, pe același rând
+            ws = pg.get_text("words")
+            c = next((w for w in ws if w[4] == caption), None)
+            return next((w[4] for w in sorted(ws, key=lambda w: w[0]) if c and abs(w[1] - c[1]) < 4 and w[0] > c[2]), None)
+        nums = [after(p, "PAG") for p in d]
+        check("numărul paginii din scriptul layout:ready (PAG n, cu decalajul din script), ca în Adobe", nums == ["11", "12"], nums)
+        tot = [after(p, "PAGINI") for p in d]
+        check("numărul total de pagini din scriptul layout:ready (xfa.layout.pageCount())", tot == ["7", "7"], tot)
+        last = d[-1].get_text()
+        check("scripturile initialize ale formularului ascund secțiunile, ca în Adobe (după datele lui)",
+              "SECTIUNEA ALFA" in last and "SECTIUNEA BETA" not in last, last[:200])
+        check("un script de inițializare care cade la jumătate nu ascunde nimic", "SECTIUNEA GAMA" in last, last[:200])
+        check("starea salvată de Adobe (pachetul form) ascunde ce a ascuns un click", "SECTIUNEA DELTA" not in last, last[:200])
     check("a doua cerere vine din cache", xfaview.preview(xfa) == pv)
+
+    print("== tipărirea, ca din Adobe ==")
+    pp = xfaview.preview(xfa, printing=True)
+    if check("varianta de tipar se face, separat de cea de ecran", pp and pp.exists() and pp != pv, xfaview._failed):
+        with fitz.open(pv) as d, fitz.open(pp) as t:
+            check("aceleași pagini", t.page_count == d.page_count, (t.page_count, d.page_count))
+            screen, printed = d[-1].get_text(), t[-1].get_text()
+            check("pe ecran se văd textele și butoanele relevant=\"-print\"", "DOAR PE ECRAN" in screen and "VALIDARE" in screen, screen[:200])
+            check("la tipar lipsesc (ca la Adobe)", "DOAR PE ECRAN" not in printed and "VALIDARE" not in printed and "PAGINA A DOUA" in printed,
+                  printed[:200])
+            check("restul paginii e la fel", t[0].get_text() == d[0].get_text(), (t[0].get_text()[:120], d[0].get_text()[:120]))
+            def px(doc):  # în câmpul „Denumire”, după text: fundalul câmpului
+                pix = doc[0].get_pixmap(dpi=72, clip=fitz.Rect(500, 36 + 116, 510, 36 + 128))
+                return pix.pixel(pix.width // 2, pix.height // 2)
+            check("pe ecran câmpul completabil are fundalul albastru al Adobe", px(d)[2] > 240 and px(d)[0] < 235, px(d))
+            check("la tipar câmpul e alb, ca la tipărirea din Adobe", min(px(t)) > 245, px(t))
+    pr = editor_server.print_prepare(str(xfa), [])
+    check("printarea din editor folosește varianta de tipar", pr.get("ok") and len(pr["pages"]) == 2, pr)
 
     print("== editorul ==")
     info = editor_server.doc_info(str(xfa))

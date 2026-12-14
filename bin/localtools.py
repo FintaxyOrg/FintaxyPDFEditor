@@ -313,6 +313,35 @@ NEED_OFFICE = ("LibreOffice, cel care face conversia, se instalează singur în 
 _MS_OFFICE = {"ok": None}  # None = încă nu știm dacă e instalat Microsoft Office
 
 
+class NeedOffice(RuntimeError):
+    """Nici Microsoft Office, nici LibreOffice (încă) pe calculator."""
+
+
+def office_one(src: Path, dst: Path) -> Path:
+    """Un document Office -> PDF: cu Microsoft Office dacă e instalat, altfel (sau dacă Office dă greș) cu LibreOffice.
+    NeedOffice când nu e niciunul; altă excepție, cu mesajul convertorului, când conversia nu a mers."""
+    import deps
+    if _MS_OFFICE["ok"] is None:
+        _MS_OFFICE["ok"] = deps.ms_office()
+    if not _MS_OFFICE["ok"] and not deps.soffice():
+        raise NeedOffice(NEED_OFFICE)
+    err = ""
+    if _MS_OFFICE["ok"]:
+        r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", OFFICE_PS], capture_output=True,
+                           timeout=300, creationflags=NO_WINDOW, stdin=subprocess.DEVNULL,
+                           env={**os.environ, "FX_SRC": str(src), "FX_DST": str(dst)})
+        if r.returncode == 0 and dst.exists():
+            return dst
+        err = r.stderr.decode("utf-8", "replace")
+        if "80040154" in err or "Class not registered" in err:
+            _MS_OFFICE["ok"] = False  # Office e doar pe jumătate instalat: trecem pe LibreOffice
+        err = err.strip().splitlines()[-1] if err.strip() else "eroare"
+    if deps.soffice():
+        deps.office_to_pdf(src, dst, fx_sign.STATE)
+        return dst
+    raise NeedOffice(NEED_OFFICE) if not _MS_OFFICE["ok"] else RuntimeError(err)
+
+
 def office_to_pdf(path, f):
     """Word / Excel / PowerPoint (și ODT, RTF, TXT, CSV) -> PDF. Cu Microsoft Office dacă e instalat (fidel 100%),
     altfel cu LibreOffice, pornit fără fereastră (soffice.com --headless): nimic de apăsat nicăieri."""
@@ -331,28 +360,13 @@ def office_to_pdf(path, f):
             errors.append(f"{src.name}: fișierul nu mai există")
             continue
         dst = free_name(src.parent, src.stem, ".pdf")
-        err = ""
-        if _MS_OFFICE["ok"]:
-            r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", OFFICE_PS], capture_output=True,
-                               timeout=300, creationflags=NO_WINDOW, stdin=subprocess.DEVNULL,
-                               env={**os.environ, "FX_SRC": str(src), "FX_DST": str(dst)})
-            if r.returncode == 0 and dst.exists():
-                outs.append(str(dst))
-                continue
-            err = r.stderr.decode("utf-8", "replace")
-            if "80040154" in err or "Class not registered" in err:
-                _MS_OFFICE["ok"] = False  # Office e doar pe jumătate instalat: trecem pe LibreOffice
-            err = err.strip().splitlines()[-1] if err.strip() else "eroare"
-        if deps.soffice():
-            try:
-                deps.office_to_pdf(src, dst, fx_sign.STATE)
-                outs.append(str(dst))
-                continue
-            except Exception as e2:
-                err = str(e2)
-        elif not _MS_OFFICE["ok"]:
+        try:
+            office_one(src, dst)
+            outs.append(str(dst))
+        except NeedOffice:
             raise RuntimeError(NEED_OFFICE)
-        errors.append(f"{src.name}: {err}")
+        except Exception as e:
+            errors.append(f"{src.name}: {e}")
     if not outs:
         raise RuntimeError("; ".join(errors))
     res = {"kind": "pdf" if len(outs) == 1 else "folder", "out": outs[0] if len(outs) == 1 else str(Path(outs[0]).parent),
@@ -641,7 +655,7 @@ def _edge_pdf(source: str, target: Path, timeout: int = 180):
     os.replace(out, target)
 
 
-def _md_html(src: str) -> str:
+def _md_html(src: str, base: str = "") -> str:
     """Markdown simplu -> HTML (titluri, liste, îngroșat, cursiv, cod, linkuri, tabele): cât trebuie pentru o notă."""
     import html
 
@@ -650,7 +664,9 @@ def _md_html(src: str) -> str:
         t = re.sub(r"`([^`]+)`", r"<code>\1</code>", t)
         t = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", t)
         t = re.sub(r"(?<![*\w])\*([^*\s][^*]*)\*", r"<i>\1</i>", t)
-        return re.sub(r"\[([^\]]+)\]\((https?://[^\s)]+)\)", r'<a href="\2">\1</a>', t)
+        t = re.sub(r"~~([^~]+)~~", r"<s>\1</s>", t)
+        t = re.sub(r"!\[([^\]]*)\]\(([^\s)]+)\)", r'<img alt="\1" src="\2">', t)
+        return re.sub(r"(?<!!)\[([^\]]+)\]\((https?://[^\s)]+)\)", r'<a href="\2">\1</a>', t)
     out, lst, code, table = [], None, None, None
 
     def flush():
@@ -688,9 +704,17 @@ def _md_html(src: str) -> str:
             if not lst or lst[0] != tag:
                 flush()
                 lst = (tag, [])
-            lst[1].append(inline(m[2]))
+            box = re.match(r"\[([ xX])\]\s+(.*)", m[2])  # listă de bifat
+            lst[1].append(("☑ " if box[1].strip() else "☐ ") + inline(box[2]) if box else inline(m[2]))
             continue
         flush()
+        if re.fullmatch(r"\s*([-*_])(\s*\1){2,}\s*", line):
+            out.append("<hr>")
+            continue
+        q = re.match(r"\s*>\s?(.*)", line)
+        if q:
+            out.append(f"<blockquote>{inline(q[1])}</blockquote>")
+            continue
         h = re.match(r"(#{1,6})\s+(.*)", line)
         if h:
             out.append(f"<h{len(h[1])}>{inline(h[2])}</h{len(h[1])}>")
@@ -699,8 +723,12 @@ def _md_html(src: str) -> str:
     flush()
     css = ("body{font:12pt/1.5 'Segoe UI',Arial,sans-serif;margin:18mm;color:#1c2230}table{border-collapse:collapse}"
            "td,th{border:1px solid #bbb;padding:4px 8px;text-align:left}pre,code{font-family:Consolas,monospace;background:#f3f5f9}"
-           "pre{padding:8px;white-space:pre-wrap}")
-    return f'<!doctype html><html><head><meta charset="utf-8"><style>{css}</style></head><body>' + "\n".join(out) + "</body></html>"
+           "pre{padding:8px;white-space:pre-wrap}img{max-width:100%}hr{border:0;border-top:1px solid #c9ced8;margin:14px 0}"
+           "blockquote{margin:0;padding:2px 12px;border-left:3px solid #c9ced8;color:#4a5263}blockquote+blockquote{margin-top:0}"
+           "h1,h2,h3,h4{break-after:avoid}tr,pre,img{break-inside:avoid}")
+    head = f'<base href="{html.escape(base)}">' if base else ""
+    return (f'<!doctype html><html><head><meta charset="utf-8">{head}<style>{css}</style></head><body>' + "\n".join(out)
+            + "</body></html>")
 
 
 def web_to_pdf(path, f):

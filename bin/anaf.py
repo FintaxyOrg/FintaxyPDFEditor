@@ -424,6 +424,37 @@ def _clean_old_work():
         pass
 
 
+def _colored(src: Path, code: str, res: dict) -> bool:
+    """D700 (xfafill.FORMS): din XML-ul valid se face formularul ANAF colorat, completat și validat de scripturile
+    lui, ca în Adobe, în locul PDF-ului alb-negru al validatorului. Când nu se poate (erorile formularului, fără
+    Node.js, fără internet), res["form_note"] spune de ce și rămâne PDF-ul alb-negru."""
+    import xfafill
+    if code not in xfafill.FORMS:
+        return False
+    _say(f"Completez formularul {code} colorat și îl validez cu scripturile lui…")
+    try:
+        import localtools
+        target = src.with_suffix(".pdf")
+        if target.exists():
+            target = localtools.free_name(src.parent, src.stem, ".pdf")
+        made = xfafill.colored_pdf(str(src), code, target)
+    except (xfafill.FillError, xfafill.xfascript.ScriptError, OSError) as err:
+        res["form_note"] = f"Formularul colorat nu a putut fi făcut: {err}"
+        return False
+    res["form"] = {"errors": made.errors, "differences": made.differences, "added": made.added,
+                   "universal_code": made.universal_code}
+    if not made.pdf:
+        why = made.errors or made.differences
+        res["form_note"] = ("Formularul colorat nu a trecut de validarea lui: " + "; ".join(why[:6])
+                            + (" — completează datele în XML (sau în formular, în Adobe)." if made.errors else ""))
+        return False
+    res["pdf"] = str(target)
+    res["sign"] = {"path": str(target), "place": "auto"}
+    res["note"] = (f"Formularul ANAF colorat ({made.universal_code}) a fost completat din XML și validat de scripturile "
+                   f"lui, cu XML-ul atașat: {target.name} — semnează-l mai jos (în caseta „Semnatura”).")
+    return True
+
+
 def process(path: str, decl: str = "", make_pdf: bool = True, option: int = 0) -> dict:
     """Validează o declarație (XML sau PDF cu XML atașat) și, pentru un XML fără erori, face PDF-ul lângă el.
 
@@ -437,9 +468,27 @@ def process(path: str, decl: str = "", make_pdf: bool = True, option: int = 0) -
         JOB.update(state="running", line="Se pregătește…")
         work = None
         try:
-            name, data = xml_of_pdf(src) if is_pdf else (src.name, src.read_bytes())
+            prepared = ""
+            if is_pdf:
+                try:
+                    name, data = xml_of_pdf(src)
+                except AnafError:
+                    # D300 inteligent nevalidat (scos din SAGA Web): XML-ul se scrie din formular, ca la
+                    # „Validează formularul” din Adobe (bin/xfaprep.py); altfel refuzul de până acum.
+                    import xfaprep
+                    prepared = xfaprep.kind(str(src))
+                    if not prepared:
+                        raise
+                    _say("Scriu XML-ul din formular, ca la „Validează formularul” din Adobe…")
+                    try:
+                        name, data = f"{prepared}.xml", xfaprep.build_xml(str(src)).encode("utf-8")
+                    except xfaprep.PrepError as err:
+                        raise AnafError(f"Formularul nu a putut fi citit: {err}") from None
+            else:
+                name, data = src.name, src.read_bytes()
             v = versions()
-            code = decl or detect(data, name, v["decl"].keys()) or (detect(b"", src.name, v["decl"].keys()) if is_pdf else "")
+            code = (decl or prepared or detect(data, name, v["decl"].keys())
+                    or (detect(b"", src.name, v["decl"].keys()) if is_pdf else ""))
             if not code:
                 return {"ok": True, "status": "unknown", "source": "pdf" if is_pdf else "xml", "types": types(v),
                         "note": "Nu mi-am dat seama ce declarație e. Alege tipul din listă."}
@@ -460,8 +509,23 @@ def process(path: str, decl: str = "", make_pdf: bool = True, option: int = 0) -
                        versions={"J": st.get("J", ""), "P": st.get("P", ""), "integrator": _state().get("integrator", "")},
                        updated=updated, online=v.get("online", True), pdf="", sign=None)
             good = res["status"] in ("ok", "warnings")
-            if good and is_pdf:
+            res["prepared"] = bool(prepared)
+            if good and prepared:
+                # formularul validat (colorat, ca din Adobe): <nume>_validat.pdf, cu D300.xml atașat
+                import xfaprep
+                made = xfaprep.validated_pdf(str(src))
+                res["pdf"] = made
+                res["sign"] = {"path": made, "place": "auto"}
+                res["note"] = ("XML-ul a fost scris din formular, ca la „Validează formularul” din Adobe, și a trecut "
+                               f"de validatorul ANAF. Formularul validat, cu XML-ul atașat: {Path(made).name} — "
+                               "semnează-l mai jos (în caseta „Semnatura”).")
+            elif prepared:
+                res["note"] = ("XML-ul scris din formular nu trece de validatorul ANAF: corectează datele în programul "
+                               "de contabilitate (ex. adresa / CAEN-ul firmei) și generează din nou declarația.")
+            elif good and is_pdf:
                 res["sign"] = {"path": str(src), "place": "auto"}
+            elif good and want_pdf and _colored(src, code, res):
+                pass  # formularul ANAF colorat, completat din XML și validat de scripturile lui (xfafill)
             elif good and want_pdf:
                 made = work / "declaratie.pdf"
                 if not made.is_file() or res.get("pdfError"):
@@ -476,6 +540,9 @@ def process(path: str, decl: str = "", make_pdf: bool = True, option: int = 0) -
                     os.replace(tmp, target)
                     res["pdf"] = str(target)
                     res["sign"] = {"path": str(target), "place": None}
+                if res.get("form_note"):
+                    res["note"] = (res["form_note"] + " Am făcut PDF-ul alb-negru al validatorului ANAF."
+                                   + (" " + res["note"] if res.get("note") else ""))
             return res
         finally:
             if work is not None:

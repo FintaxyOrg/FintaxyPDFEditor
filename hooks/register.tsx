@@ -767,16 +767,7 @@ export const register: Register = on => {
     const input = e.props.input as { text?: unknown } | undefined
     return draw($, e, next, typeof input?.text === 'string' ? input.text : '')
   })
-  // Butoanele apar doar sub căi întregi; îi spunem lui Claude să le scrie așa.
-  on('prompt.compose', async ($, e, next) => {
-    const r = await next(e)
-    return {
-      ...r,
-      sections: [...r.sections, {
-        id: 'pdf-sign:paths',
-        scope: 'session',
-        text: 'When you mention a PDF file to the user, write its full absolute path (for example I:\\Shared drives\\...\\file.pdf), one per line, not just the file name: the pdf-sign mod shows Preview / Open / Sign buttons under every full PDF path. This applies to lists of PDFs too.',
-      }],
-    }
-  })
+  // Butoanele apar doar sub căi întregi. Regula pentru Claude („scrie căile întregi”) nu mai e aici, în
+  // prompt.compose: un mod inclus în Claude Code (cc-plugin-sec-default) rulează înaintea noastră și trimite
+  // evenimentul mai departe, peste noi. O dă hooks/session_context.py, hook SessionStart (din 0.24.1).
 }

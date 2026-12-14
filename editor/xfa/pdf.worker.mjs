@@ -39851,6 +39851,7 @@ function fixTextIndent(styles) {
   styles[name] = `${padding - indent}px`;
 }
 function setAccess(node, classNames) {
+  fxNoPrint(node, classNames);
   switch (node.access) {
     case "nonInteractive":
       classNames.push("xfaNonInteractive");
@@ -40444,6 +40445,29 @@ function handleOverflow(node, extraNode, space) {
 }
 
 /* ---- Fintaxy: XFA ca în Adobe (tools/patch_pdfjs_xfa.py) ---- */
+function fxLayoutNumber(node) {
+  // Numărul paginii („PAG 3”, „ANEXA PAG. 2”) și numărul total de pagini („NUMĂR TOTAL PAGINI”) le pune formularul
+  // cu un script la evenimentul layout:ready (this.rawValue = xfa.layout.page(this) - 1), pe care pdf.js nu-l rulează.
+  // Câmpul e marcat aici, iar xfa.html scrie numărul după ce știe pe ce pagină a ajuns câmpul.
+  for (const ev of node.event?.children || []) {
+    if (ev.activity !== "ready" || ev.ref !== "$layout") {
+      continue;
+    }
+    const code = String(ev.script?.[$content] || "").split("\n").filter(l => !l.trim().startsWith("//")).join("\n");
+    const m = code.match(/rawValue\s*=\s*\(?\s*xfa\.layout\.(page\(\s*this\s*\)|pageCount\(\s*\))\s*(?:([+-])\s*(\d+))?\s*\)?\s*;?\s*$/m);
+    if (m) {
+      return { kind: m[1].startsWith("pageCount") ? "count" : "page", offset: m[2] ? (m[2] === "-" ? -1 : 1) * parseInt(m[3], 10) : 0 };
+    }
+  }
+  return null;
+}
+function fxNoPrint(node, classNames) {
+  // relevant="-print": butoanele (Validare, Tipărire, Adaugă rând) și instrucțiunile de pe ecran, pe care Adobe nu le
+  // tipărește; pdf.js le desena ca pe orice element. xfa.html le ascunde în varianta de tipar (?print=1).
+  if ((node.relevant || []).some(r => r.excluded && r.viewname === "print")) {
+    classNames.push("fxNoPrint");
+  }
+}
 function fxResolveAutoColumns(node) {
   // Coloană cu lățimea 0 sau -1: Adobe îi dă lățimea celei mai late celule de pe ea (pdf.js o lasă la 0).
   const cw = node.columnWidths;
@@ -41835,6 +41859,7 @@ class Draw extends XFAObject {
     if (this.font) {
       classNames.push("xfaFont");
     }
+    fxNoPrint(this, classNames);
     if (isPrintOnly(this)) {
       classNames.push("xfaPrintOnly");
     }
@@ -42565,6 +42590,11 @@ class Field extends XFAObject {
       }
     }
     const fxInput = ui.children?.[0];
+    const fxNum = fxLayoutNumber(this);
+    if (fxNum) {
+      attributes["data-fx-layout"] = fxNum.kind;
+      attributes["data-fx-offset"] = String(fxNum.offset);
+    }
     if (fxInput && ["input", "textarea"].includes(fxInput.name) && !["checkbox", "radio"].includes(fxInput.attributes.type)) {
       const hAlign = this.para?.hAlign;
       if (["center", "right", "justify"].includes(hAlign)) {
