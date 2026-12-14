@@ -30,7 +30,11 @@ XDP_OPEN = '<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/">'
 XDP_CLOSE = "</xdp:xdp>"
 TEMPLATE = """<template xmlns="http://www.xfa.org/schema/xfa-template/3.3/">
 <subform name="form1" layout="tb" locale="ro_RO">
-<pageSet><pageArea name="Page1" id="Page1"><contentArea x="36pt" y="36pt" w="523pt" h="770pt"/><medium stock="a4" short="595pt" long="842pt"/></pageArea></pageSet>
+<pageSet><pageArea name="Page1" id="Page1"><contentArea x="36pt" y="36pt" w="523pt" h="770pt"/><medium stock="a4" short="595pt" long="842pt"/>
+<field name="nr_pagina" access="readOnly" x="430pt" y="812pt" w="120pt" h="20pt"><ui><numericEdit><border><edge/></border></numericEdit></ui><caption reserve="40pt"><value><text>PAG</text></value></caption><font typeface="Times New Roman" size="10pt"/><value><decimal fracDigits="0"/></value><bind match="none"/><event activity="ready" ref="$layout"><script contentType="application/x-javascript">//this.rawValue = (xfa.layout.page(this)-1);
+this.rawValue = (xfa.layout.page(this) + 10);</script></event></field>
+<field name="total_pagini" access="readOnly" x="36pt" y="812pt" w="200pt" h="20pt"><ui><textEdit><border><edge/></border></textEdit></ui><caption reserve="100pt"><value><text>TOTAL PAGINI</text></value></caption><font typeface="Times New Roman" size="10pt"/><bind match="none"/><event activity="ready" ref="$layout"><script contentType="application/x-javascript">this.rawValue = xfa.layout.pageCount() + 5;</script></event></field>
+</pageArea></pageSet>
 <subform name="p1" w="523pt" h="770pt">
 <draw name="titlu" x="10pt" y="10pt" w="480pt" h="30pt"><ui><textEdit/></ui><value><text>FORMULAR DE TEST XFA</text></value><font typeface="Arial" size="18pt" weight="bold"/></draw>
 <field name="cui" x="10pt" y="70pt" w="300pt" h="24pt"><ui><textEdit><border><edge/></border></textEdit></ui><caption placement="left" reserve="120pt"><value><text>Cod fiscal</text></value><font typeface="Arial" size="10pt"/></caption><value><text>12345678</text></value><font typeface="Arial" size="11pt"/><bind match="dataRef" ref="$.cui"/></field>
@@ -152,6 +156,14 @@ def main():
         diag = {(it[2].x - it[1].x) * (it[2].y - it[1].y) > 0 for it in lines
                 if abs(abs(it[2].x - it[1].x) - abs(it[2].y - it[1].y)) < 0.5 and abs(it[2].x - it[1].x) > 2}
         check("bifa e ca în Adobe: pătrat cu X (nu bifa rotunjită a browserului)", diag == {True, False}, lines[:4])
+        def after(pg, caption):  # cuvântul de după eticheta câmpului, pe același rând
+            ws = pg.get_text("words")
+            c = next((w for w in ws if w[4] == caption), None)
+            return next((w[4] for w in sorted(ws, key=lambda w: w[0]) if c and abs(w[1] - c[1]) < 4 and w[0] > c[2]), None)
+        nums = [after(p, "PAG") for p in d]
+        check("numărul paginii din scriptul layout:ready (PAG n, cu decalajul din script), ca în Adobe", nums == ["11", "12"], nums)
+        tot = [after(p, "PAGINI") for p in d]
+        check("numărul total de pagini din scriptul layout:ready (xfa.layout.pageCount())", tot == ["7", "7"], tot)
     check("a doua cerere vine din cache", xfaview.preview(xfa) == pv)
 
     print("== editorul ==")

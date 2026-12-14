@@ -40444,6 +40444,22 @@ function handleOverflow(node, extraNode, space) {
 }
 
 /* ---- Fintaxy: XFA ca în Adobe (tools/patch_pdfjs_xfa.py) ---- */
+function fxLayoutNumber(node) {
+  // Numărul paginii („PAG 3”, „ANEXA PAG. 2”) și numărul total de pagini („NUMĂR TOTAL PAGINI”) le pune formularul
+  // cu un script la evenimentul layout:ready (this.rawValue = xfa.layout.page(this) - 1), pe care pdf.js nu-l rulează.
+  // Câmpul e marcat aici, iar xfa.html scrie numărul după ce știe pe ce pagină a ajuns câmpul.
+  for (const ev of node.event?.children || []) {
+    if (ev.activity !== "ready" || ev.ref !== "$layout") {
+      continue;
+    }
+    const code = String(ev.script?.[$content] || "").split("\n").filter(l => !l.trim().startsWith("//")).join("\n");
+    const m = code.match(/rawValue\s*=\s*\(?\s*xfa\.layout\.(page\(\s*this\s*\)|pageCount\(\s*\))\s*(?:([+-])\s*(\d+))?\s*\)?\s*;?\s*$/m);
+    if (m) {
+      return { kind: m[1].startsWith("pageCount") ? "count" : "page", offset: m[2] ? (m[2] === "-" ? -1 : 1) * parseInt(m[3], 10) : 0 };
+    }
+  }
+  return null;
+}
 function fxResolveAutoColumns(node) {
   // Coloană cu lățimea 0 sau -1: Adobe îi dă lățimea celei mai late celule de pe ea (pdf.js o lasă la 0).
   const cw = node.columnWidths;
@@ -42565,6 +42581,11 @@ class Field extends XFAObject {
       }
     }
     const fxInput = ui.children?.[0];
+    const fxNum = fxLayoutNumber(this);
+    if (fxNum) {
+      attributes["data-fx-layout"] = fxNum.kind;
+      attributes["data-fx-offset"] = String(fxNum.offset);
+    }
     if (fxInput && ["input", "textarea"].includes(fxInput.name) && !["checkbox", "radio"].includes(fxInput.attributes.type)) {
       const hAlign = this.para?.hAlign;
       if (["center", "right", "justify"].includes(hAlign)) {

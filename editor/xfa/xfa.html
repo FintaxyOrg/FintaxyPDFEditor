@@ -81,6 +81,18 @@ try {
       div.style.transform = `matrix(${vp.scale / ZOOM},0,0,${vp.scale / ZOOM},0,0)`
     }
   }
+  // „PAG n” și „NUMĂR TOTAL PAGINI”: scriptul layout:ready al formularului (marcat de pdf.worker.mjs, fxLayoutNumber)
+  // dă numărul paginii pe care a ajuns câmpul, plus decalajul din script (D394: pagina - 2), ca în Adobe.
+  host.querySelectorAll('.xfaPrintedPage').forEach((sheet, i) => {
+    for (const el of sheet.querySelectorAll('[data-fx-layout]')) {
+      const n = (el.dataset.fxLayout === 'count' ? doc.numPages : i + 1) + (parseInt(el.dataset.fxOffset, 10) || 0)
+      const box = el.querySelector('input, textarea')
+      if (box) { box.value = String(n); box.setAttribute('value', String(n)) } else {
+        const text = el.querySelector('.xfaTextfield')
+        if (text) text.textContent = String(n)
+      }
+    }
+  })
   // pdf.js scrie fontul lipsă ca „Myriad Pro-PdfJS-XFA” (un înlocuitor); cu fontul Adobe local îl punem pe el întâi.
   if (families.size) {
     for (const el of host.querySelectorAll('[style*="PdfJS-XFA"]')) {
