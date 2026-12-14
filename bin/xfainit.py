@@ -5,8 +5,8 @@ asiguratului după tipul ales sus; butonul „Salt”).
 pdf.js nu rulează scripturile formularului, deci desena toate secțiunile (D112: 15 pagini, Adobe 12). Aici le rulăm
 cu emulatorul SOM al formularelor (xfa_emu.js, prin xfascript) peste datele formularului, doar pe cele care schimbă
 `presence`, și scriem prezența rezultată în șablonul COPIEI pe care o desenează pdf.js (fișierul rămâne neatins).
-Se aplică doar unde șablonul are un singur element cu acel nume și niciun strămoș care se repetă: prezența din
-șablon e aceeași pentru toate exemplarele unui subformular repetat, iar scriptul poate da altceva la fiecare.
+Se aplică doar unde șablonul are un singur element cu acel nume, care nu se repetă el însuși, și unde toate
+exemplarele lui (prin strămoșii care se repetă) primesc aceeași prezență: în șablon e una pentru toate.
 Orice nereușită (fără Node.js, script necunoscut) lasă formularul ca înainte."""
 from __future__ import annotations
 
@@ -38,9 +38,10 @@ def _walk(e: ET.Element, path: list, repeated: bool, out: dict, inits: list):
         named = k in _CONTAINERS or (k == "draw" and c.get("name"))
         if named:
             occ = next((x for x in c if _local(x.tag) == "occur"), None)
-            rep = repeated or (occ is not None and occ.get("max") not in (None, "1"))
+            own = occ is not None and occ.get("max") not in (None, "1")
+            rep = repeated or own
             p = path + ([c.get("name")] if c.get("name") else [])
-            out.setdefault(".".join(p), []).append((c, rep))
+            out.setdefault(".".join(p), []).append((c, own))
             for ev in c:
                 if _local(ev.tag) == "event" and ev.get("activity") == "initialize" and "presence" in _code(ev):
                     inits.append((p, _code(ev), rep))
@@ -90,13 +91,19 @@ def _saved(form_packet: bytes | None) -> dict:
     found: dict = {}
     if not form_packet:
         return found
+    root = ET.fromstring(form_packet)
+    # Doar starea scrisă de Adobe Reader la salvare: ea are checksum (Adobe o folosește numai dacă datele sunt tot
+    # cele de atunci). PDF-urile din SAGA Web (Aspose) au pachetul formularului gol ANAF, fără checksum: secțiunile
+    # C–F ale D394 apar acolo ascunse oricâte operațiuni ar avea firma.
+    if not root.get("checksum"):
+        return found
     def walk(e, path):
         for c in e:
             p = path + ([c.get("name")] if c.get("name") else [])
             if c.get("name"):
                 found.setdefault(".".join(p), []).append(c.get("presence"))
             walk(c, p)
-    walk(ET.fromstring(form_packet), [])
+    walk(root, [])
     return found
 
 
@@ -119,7 +126,9 @@ def presence(template: bytes, datasets: bytes, form_packet: bytes | None = None)
 
     def put(path, values):
         hits = out.get(path) or []
-        if len(hits) != 1:
+        # un subformular care se repetă el însuși (D394: sub3, produsele fiecărui partener) rămâne cum e: ascuns din
+        # șablon, pdf.js se oprește din așezat pagina și pierde tot ce urmează, cu caseta de semnătură
+        if len(hits) != 1 or hits[0][1]:
             return
         el = hits[0][0]
         now = el.get("presence") or "visible"

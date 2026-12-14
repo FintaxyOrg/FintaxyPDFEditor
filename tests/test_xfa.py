@@ -64,7 +64,7 @@ if (tip.rawValue == "2") this.presence = "visible"; else this.presence = "hidden
 </template>"""
 # starea salvată de Adobe (pachetul „form”): secD ascunsă (de un click), secA ascunsă dar scriptul ei initialize
 # o arată din nou după datele de acum
-FORM_STATE = ('<form xmlns="http://www.xfa.org/schema/xfa-form/2.8/"><subform name="form1"><subform name="p2">'
+FORM_STATE = ('<form xmlns="http://www.xfa.org/schema/xfa-form/2.8/" checksum="abc"><subform name="form1"><subform name="p2">'
               '<subform name="secA" presence="hidden"/><subform name="secD" presence="hidden"/></subform></subform></form>')
 DATASETS = ('<xfa:datasets xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/"><xfa:data><form1><cui>12345678</cui>'
             "<denumire>EXEMPLU TEST SRL</denumire><suma>27525.5</suma><cif>4365</cif><bifa>1</bifa><p2><tip>1</tip></p2>"
@@ -182,6 +182,9 @@ def main():
               "SECTIUNEA ALFA" in last and "SECTIUNEA BETA" not in last, last[:200])
         check("un script de inițializare care cade la jumătate nu ascunde nimic", "SECTIUNEA GAMA" in last, last[:200])
         check("starea salvată de Adobe (pachetul form) ascunde ce a ascuns un click", "SECTIUNEA DELTA" not in last, last[:200])
+        import xfainit
+        check("starea fără checksum (PDF-urile SAGA Web, formularul gol ANAF) nu ascunde nimic",
+              xfainit._saved(FORM_STATE.replace(' checksum="abc"', "").encode()) == {} and xfainit._saved(FORM_STATE.encode()))
     check("a doua cerere vine din cache", xfaview.preview(xfa) == pv)
 
     print("== tipărirea, ca din Adobe ==")
