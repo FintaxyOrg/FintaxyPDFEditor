@@ -72,7 +72,7 @@ def needs(doc) -> bool:
     return doc.xref_get_key(doc.pdf_catalog(), "NeedsRendering")[1] == "true" or placeholder(doc)
 
 
-RENDER_VERSION = 10  # crește la orice schimbare a desenării, ca PDF-urile de vizualizare vechi să fie refăcute
+RENDER_VERSION = 11  # crește la orice schimbare a desenării, ca PDF-urile de vizualizare vechi să fie refăcute
 
 
 def _key(path: Path) -> str:
@@ -215,10 +215,12 @@ def place_signatures(src: Path, rendered: Path, boxes: list):
     os.replace(out, rendered)
 
 
-def preview(path, timeout: int = 150):
-    """PDF-ul de vizualizare al unui formular XFA dinamic (din cache sau făcut acum); None dacă nu se poate face."""
+def preview(path, timeout: int = 150, printing: bool = False):
+    """PDF-ul de vizualizare al unui formular XFA dinamic (din cache sau făcut acum); None dacă nu se poate face.
+    printing=True: varianta de tipar, ca la tipărirea din Adobe — fără butoanele și textele relevant="-print" și fără
+    culorile de pe ecran (fundalul albastru al câmpurilor, conturul roșu al celor obligatorii); așezarea e aceeași."""
     path = Path(path)
-    key = _key(path)
+    key = _key(path) + ("-print" if printing else "")
     target = CACHE / f"{key}.pdf"
     if target.exists():
         return target
@@ -230,9 +232,10 @@ def preview(path, timeout: int = 150):
         CACHE.mkdir(parents=True, exist_ok=True)
         tmp = CACHE / f"{key}-{os.getpid()}.tmp.pdf"
         tmp.unlink(missing_ok=True)
-        server, url, boxes = _serve(path.read_bytes(), timeout - 30)
+        import xfainit  # ce ascund scripturile initialize ale formularului (D112: secțiunile A-D), ca în Adobe
+        server, url, boxes = _serve(xfainit.apply(path.read_bytes()), timeout - 30)
         try:
-            _print(url, tmp, timeout)
+            _print(url + ("?print=1" if printing else ""), tmp, timeout)
         except Exception as e:  # Edge lipsă sau blocat: editorul arată pagina din fișier, ca până acum
             _failed[key] = str(e)
         finally:
@@ -242,10 +245,11 @@ def preview(path, timeout: int = 150):
             tmp.unlink(missing_ok=True)
             _failed.setdefault(key, "Edge nu a putut desena formularul.")
             return None
-        try:  # casetele de semnătură ale formularului: semnarea vizibilă (xfasign) le folosește ca loc al câmpului
-            (CACHE / f"{key}.sigs.json").write_text(json.dumps(boxes), encoding="utf-8")
-        except OSError:
-            pass
+        if not printing:
+            try:  # casetele de semnătură ale formularului: semnarea vizibilă (xfasign) le folosește ca loc al câmpului
+                (CACHE / f"{key}.sigs.json").write_text(json.dumps(boxes), encoding="utf-8")
+            except OSError:
+                pass
         try:
             place_signatures(path, tmp, boxes)
         except Exception as e:  # noqa: BLE001 — formularul se vede oricum; doar semnătura nu e pusă peste el
