@@ -58,9 +58,14 @@ this.rawValue = (xfa.layout.page(this) + 10);</script></event></field>
 <subform name="secB" x="10pt" y="160pt" w="300pt" h="20pt"><draw x="0pt" y="0pt" w="300pt" h="20pt"><ui><textEdit/></ui><value><text>SECTIUNEA BETA</text></value><font typeface="Arial" size="11pt"/></draw><event activity="initialize"><script contentType="application/x-javascript">//this.presence = "visible";
 if (tip.rawValue == "2") this.presence = "visible"; else this.presence = "hidden";</script></event></subform>
 <subform name="secC" x="10pt" y="190pt" w="300pt" h="20pt"><draw x="0pt" y="0pt" w="300pt" h="20pt"><ui><textEdit/></ui><value><text>SECTIUNEA GAMA</text></value><font typeface="Arial" size="11pt"/></draw><event activity="initialize"><script contentType="application/x-javascript">this.presence = "hidden"; nuExista.camp.rawValue = 1;</script></event></subform>
+<subform name="secD" x="10pt" y="220pt" w="300pt" h="20pt"><draw x="0pt" y="0pt" w="300pt" h="20pt"><ui><textEdit/></ui><value><text>SECTIUNEA DELTA</text></value><font typeface="Arial" size="11pt"/></draw></subform>
 </subform>
 </subform>
 </template>"""
+# starea salvată de Adobe (pachetul „form”): secD ascunsă (de un click), secA ascunsă dar scriptul ei initialize
+# o arată din nou după datele de acum
+FORM_STATE = ('<form xmlns="http://www.xfa.org/schema/xfa-form/2.8/"><subform name="form1"><subform name="p2">'
+              '<subform name="secA" presence="hidden"/><subform name="secD" presence="hidden"/></subform></subform></form>')
 DATASETS = ('<xfa:datasets xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/"><xfa:data><form1><cui>12345678</cui>'
             "<denumire>EXEMPLU TEST SRL</denumire><suma>27525.5</suma><cif>4365</cif><bifa>1</bifa><p2><tip>1</tip></p2>"
             "</form1></xfa:data>"
@@ -100,7 +105,7 @@ def make_xfa(path: Path):
     page.insert_text((72, 130), "If this message is not eventually replaced by the proper contents of the document,", fontsize=9)
     page.insert_text((72, 144), "your PDF viewer may not be able to display this type of document.", fontsize=9)
     packets = []  # ca în fișierele ANAF: XFA e o listă de bucăți numite, fiecare în fluxul ei
-    for name, body in (("xdp:xdp", XDP_OPEN), ("template", TEMPLATE), ("datasets", DATASETS), ("</xdp:xdp>", XDP_CLOSE)):
+    for name, body in (("xdp:xdp", XDP_OPEN), ("template", TEMPLATE), ("datasets", DATASETS), ("form", FORM_STATE), ("</xdp:xdp>", XDP_CLOSE)):
         x = doc.get_new_xref()
         doc.update_object(x, "<<>>")
         doc.update_stream(x, body.encode("utf-8"))
@@ -176,6 +181,7 @@ def main():
         check("scripturile initialize ale formularului ascund secțiunile, ca în Adobe (după datele lui)",
               "SECTIUNEA ALFA" in last and "SECTIUNEA BETA" not in last, last[:200])
         check("un script de inițializare care cade la jumătate nu ascunde nimic", "SECTIUNEA GAMA" in last, last[:200])
+        check("starea salvată de Adobe (pachetul form) ascunde ce a ascuns un click", "SECTIUNEA DELTA" not in last, last[:200])
     check("a doua cerere vine din cache", xfaview.preview(xfa) == pv)
 
     print("== tipărirea, ca din Adobe ==")

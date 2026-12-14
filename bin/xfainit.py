@@ -1,5 +1,6 @@
-"""Ce ascund formularele ANAF la deschidere, ca în Adobe: scripturile lor de inițializare (evenimentul initialize)
-care schimbă prezența secțiunilor (D112: secțiunile A, B, C, D ale asiguratului după tipul ales sus; butonul „Salt”).
+"""Ce ascund formularele ANAF la deschidere, ca în Adobe: starea salvată de Adobe (pachetul „form”) și scripturile
+de inițializare (evenimentul initialize) care schimbă prezența secțiunilor (D112: secțiunile A, B, C, D ale
+asiguratului după tipul ales sus; butonul „Salt”).
 
 pdf.js nu rulează scripturile formularului, deci desena toate secțiunile (D112: 15 pagini, Adobe 12). Aici le rulăm
 cu emulatorul SOM al formularelor (xfa_emu.js, prin xfascript) peste datele formularului, doar pe cele care schimbă
@@ -82,9 +83,28 @@ def _expression(inits: list) -> str:
     return "\n".join(parts)
 
 
-def presence(template: bytes, datasets: bytes) -> dict:
-    """{al câtelea element e în șablon (ordinea documentului): (prezența dată de scripturile initialize, cea din
-    șablon)}, doar unde se poate pune în șablon."""
+def _saved(form_packet: bytes | None) -> dict:
+    """Starea salvată de Adobe (pachetul XFA „form”): {calea de nume: [prezența fiecărui exemplar, None = cea din
+    șablon]}. Adobe o scrie la salvare: ce au ascuns scripturile, inclusiv cele de la click (D394: „sold negativ”
+    rămâne ascuns cât timp nu e bifat; D300: butonul VALIDEAZA FORMULARUL după validare)."""
+    found: dict = {}
+    if not form_packet:
+        return found
+    def walk(e, path):
+        for c in e:
+            p = path + ([c.get("name")] if c.get("name") else [])
+            if c.get("name"):
+                found.setdefault(".".join(p), []).append(c.get("presence"))
+            walk(c, p)
+    walk(ET.fromstring(form_packet), [])
+    return found
+
+
+def presence(template: bytes, datasets: bytes, form_packet: bytes | None = None) -> dict:
+    """{al câtelea element e în șablon (ordinea documentului): (prezența de pus, cea din șablon)}, doar unde se poate
+    pune în șablon: un singur element cu acel nume, aceeași prezență la toate exemplarele lui.
+    Întâi starea salvată de Adobe (dacă fișierul a trecut prin Adobe), apoi scripturile initialize peste datele de
+    acum (ele urmează datele, dacă acestea s-au schimbat după salvare)."""
     root = ET.fromstring(template)
     form = next((c for c in root if _local(c.tag) == "subform"), None)
     if form is None:
@@ -94,21 +114,33 @@ def presence(template: bytes, datasets: bytes) -> dict:
     name = form.get("name") or "form1"
     out[name] = [(form, False)]
     _walk(form, [name], False, out, inits)
+    order = {id(e): i for i, e in enumerate(root.iter())}
+    found = {}
+
+    def put(path, values):
+        hits = out.get(path) or []
+        if len(hits) != 1:
+            return
+        el = hits[0][0]
+        now = el.get("presence") or "visible"
+        values = {v or now for v in values}
+        if len(values) == 1 and next(iter(values)) in PRESENCE:
+            found[order[id(el)]] = (values.pop(), now)
+
+    try:
+        for path, values in _saved(form_packet).items():
+            put(path, values)
+    except ET.ParseError:
+        pass
     if not inits:
-        return {}
+        return found
     data = next((x for x in ET.fromstring(datasets).iter() if _local(x.tag) == "data"), None)
     top = next((x for x in data if _local(x.tag) == name), None) if data is not None else None
     if top is None:
-        return {}
+        return found
     run = xfascript.run(template, xfascript._tree(top), _expression(inits), timeout=60)
-    order = {id(e): i for i, e in enumerate(root.iter())}
-    found = {}
     for path, values in run.presence.items():
-        hits = out.get(path) or []
-        # un singur element cu acest nume, aceeași prezență la toate exemplarele lui
-        if len(values) == 1 and values[0] in PRESENCE and len(hits) == 1:
-            el = hits[0][0]
-            found[order[id(el)]] = (values[0], el.get("presence") or "visible")
+        put(path, values)
     return found
 
 
@@ -150,7 +182,8 @@ def apply(pdf: bytes) -> bytes:
             if "template" not in found or "datasets" not in found:
                 return pdf
             template = doc.xref_stream(found["template"])
-            todo = presence(template, doc.xref_stream(found["datasets"]))
+            todo = presence(template, doc.xref_stream(found["datasets"]),
+                            doc.xref_stream(found["form"]) if "form" in found else None)
             if not todo:
                 return pdf
             out = _with_presence(template, todo)
