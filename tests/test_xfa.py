@@ -50,6 +50,8 @@ this.rawValue = (xfa.layout.page(this) + 10);</script></event></field>
 <draw name="sigla" x="10pt" y="350pt" w="80pt" h="40pt"><value><image contentType="image/bmp" aspect="none">%BMP%</image></value></draw>
 </subform>
 <subform name="p2" w="523pt" h="770pt"><break before="pageArea"/>
+<draw name="ajutor" relevant="-print" x="10pt" y="60pt" w="480pt" h="20pt"><ui><textEdit/></ui><value><text>DOAR PE ECRAN</text></value><font typeface="Arial" size="12pt"/></draw>
+<field name="buton" relevant="-print" x="10pt" y="90pt" w="200pt" h="24pt"><ui><textEdit><border><edge/></border></textEdit></ui><font typeface="Arial" size="10pt"/><value><text>VALIDARE</text></value><bind match="none"/></field>
 <draw name="pagina2" x="10pt" y="10pt" w="480pt" h="30pt"><ui><textEdit/></ui><value><text>PAGINA A DOUA</text></value><font typeface="Arial" size="14pt"/></draw>
 </subform>
 </subform>
@@ -165,6 +167,24 @@ def main():
         tot = [after(p, "PAGINI") for p in d]
         check("numărul total de pagini din scriptul layout:ready (xfa.layout.pageCount())", tot == ["7", "7"], tot)
     check("a doua cerere vine din cache", xfaview.preview(xfa) == pv)
+
+    print("== tipărirea, ca din Adobe ==")
+    pp = xfaview.preview(xfa, printing=True)
+    if check("varianta de tipar se face, separat de cea de ecran", pp and pp.exists() and pp != pv, xfaview._failed):
+        with fitz.open(pv) as d, fitz.open(pp) as t:
+            check("aceleași pagini", t.page_count == d.page_count, (t.page_count, d.page_count))
+            screen, printed = d[-1].get_text(), t[-1].get_text()
+            check("pe ecran se văd textele și butoanele relevant=\"-print\"", "DOAR PE ECRAN" in screen and "VALIDARE" in screen, screen[:200])
+            check("la tipar lipsesc (ca la Adobe)", "DOAR PE ECRAN" not in printed and "VALIDARE" not in printed and "PAGINA A DOUA" in printed,
+                  printed[:200])
+            check("restul paginii e la fel", t[0].get_text() == d[0].get_text(), (t[0].get_text()[:120], d[0].get_text()[:120]))
+            def px(doc):  # în câmpul „Denumire”, după text: fundalul câmpului
+                pix = doc[0].get_pixmap(dpi=72, clip=fitz.Rect(500, 36 + 116, 510, 36 + 128))
+                return pix.pixel(pix.width // 2, pix.height // 2)
+            check("pe ecran câmpul completabil are fundalul albastru al Adobe", px(d)[2] > 240 and px(d)[0] < 235, px(d))
+            check("la tipar câmpul e alb, ca la tipărirea din Adobe", min(px(t)) > 245, px(t))
+    pr = editor_server.print_prepare(str(xfa), [])
+    check("printarea din editor folosește varianta de tipar", pr.get("ok") and len(pr["pages"]) == 2, pr)
 
     print("== editorul ==")
     info = editor_server.doc_info(str(xfa))

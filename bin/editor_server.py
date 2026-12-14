@@ -107,12 +107,13 @@ def view_doc(path: str) -> fitz.Document:
     return open_doc(str(pv)) if pv else open_doc(path)
 
 
-def xfa_preview(path: str):
-    """Calea PDF-ului de vizualizare, dacă fișierul e un formular XFA dinamic; altfel None."""
+def xfa_preview(path: str, printing: bool = False):
+    """Calea PDF-ului de vizualizare, dacă fișierul e un formular XFA dinamic; altfel None. printing=True: varianta
+    de tipar (fără butoanele de pe ecran și fără fundalul albastru al câmpurilor, ca la tipărirea din Adobe)."""
     try:
         import xfaview
         if xfaview.needs(open_doc(path)):
-            return xfaview.preview(path)
+            return xfaview.preview(path, printing=printing)
     except Exception:  # fără Edge sau fără pdf.js: rămâne pagina din fișier, ca înainte
         traceback.print_exc()
     return None
@@ -233,8 +234,8 @@ PRINTS: dict = {}
 
 def print_prepare(path: str, items: list) -> dict:
     with LOCK:
-        if is_xfa_view(path):  # formular XFA dinamic: se tipărește ce se vede, adică PDF-ul de vizualizare
-            path, items = str(xfa_preview(path)), []
+        if is_xfa_view(path):  # formular XFA dinamic: se tipărește varianta de tipar a PDF-ului de vizualizare
+            path, items = str(xfa_preview(path, printing=True) or xfa_preview(path)), []
         doc = fitz.open(stream=Path(path).read_bytes(), filetype="pdf")
         if items and not fx_sign.is_signed(doc):
             fx_sign.apply_items(doc, items, sig_indexes(items))

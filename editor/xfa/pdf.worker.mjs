@@ -39851,6 +39851,7 @@ function fixTextIndent(styles) {
   styles[name] = `${padding - indent}px`;
 }
 function setAccess(node, classNames) {
+  fxNoPrint(node, classNames);
   switch (node.access) {
     case "nonInteractive":
       classNames.push("xfaNonInteractive");
@@ -40459,6 +40460,13 @@ function fxLayoutNumber(node) {
     }
   }
   return null;
+}
+function fxNoPrint(node, classNames) {
+  // relevant="-print": butoanele (Validare, Tipărire, Adaugă rând) și instrucțiunile de pe ecran, pe care Adobe nu le
+  // tipărește; pdf.js le desena ca pe orice element. xfa.html le ascunde în varianta de tipar (?print=1).
+  if ((node.relevant || []).some(r => r.excluded && r.viewname === "print")) {
+    classNames.push("fxNoPrint");
+  }
 }
 function fxResolveAutoColumns(node) {
   // Coloană cu lățimea 0 sau -1: Adobe îi dă lățimea celei mai late celule de pe ea (pdf.js o lasă la 0).
@@ -41851,6 +41859,7 @@ class Draw extends XFAObject {
     if (this.font) {
       classNames.push("xfaFont");
     }
+    fxNoPrint(this, classNames);
     if (isPrintOnly(this)) {
       classNames.push("xfaPrintOnly");
     }

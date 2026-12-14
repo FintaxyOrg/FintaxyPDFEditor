@@ -38,6 +38,13 @@ function fxLayoutNumber(node) {
   }
   return null;
 }
+function fxNoPrint(node, classNames) {
+  // relevant="-print": butoanele (Validare, Tipărire, Adaugă rând) și instrucțiunile de pe ecran, pe care Adobe nu le
+  // tipărește; pdf.js le desena ca pe orice element. xfa.html le ascunde în varianta de tipar (?print=1).
+  if ((node.relevant || []).some(r => r.excluded && r.viewname === "print")) {
+    classNames.push("fxNoPrint");
+  }
+}
 function fxResolveAutoColumns(node) {
   // Coloană cu lățimea 0 sau -1: Adobe îi dă lățimea celei mai late celule de pe ea (pdf.js o lasă la 0).
   const cw = node.columnWidths;
@@ -459,6 +466,24 @@ class Signing extends XFAObject {"""),
       attributes["data-fx-layout"] = fxNum.kind;
       attributes["data-fx-offset"] = String(fxNum.offset);
     }
+"""),
+    # 11. relevant="-print" (fxNoPrint): câmpurile, grupurile de bife și subformularele trec prin setAccess, desenele
+    #     (draw) au codul lor; elementul primește clasa fxNoPrint, iar xfa.html îl ascunde la tipar
+    ("""function setAccess(node, classNames) {
+""",
+     """function setAccess(node, classNames) {
+  fxNoPrint(node, classNames);
+"""),
+    ("""    const classNames = ["xfaDraw"];
+    if (this.font) {
+      classNames.push("xfaFont");
+    }
+""",
+     """    const classNames = ["xfaDraw"];
+    if (this.font) {
+      classNames.push("xfaFont");
+    }
+    fxNoPrint(this, classNames);
 """),
 ]
 
