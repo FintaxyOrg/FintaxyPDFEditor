@@ -232,7 +232,8 @@ def preview(path, timeout: int = 150, printing: bool = False):
         CACHE.mkdir(parents=True, exist_ok=True)
         tmp = CACHE / f"{key}-{os.getpid()}.tmp.pdf"
         tmp.unlink(missing_ok=True)
-        server, url, boxes = _serve(path.read_bytes(), timeout - 30)
+        import xfainit  # ce ascund scripturile initialize ale formularului (D112: secțiunile A-D), ca în Adobe
+        server, url, boxes = _serve(xfainit.apply(path.read_bytes()), timeout - 30)
         try:
             _print(url + ("?print=1" if printing else ""), tmp, timeout)
         except Exception as e:  # Edge lipsă sau blocat: editorul arată pagina din fișier, ca până acum

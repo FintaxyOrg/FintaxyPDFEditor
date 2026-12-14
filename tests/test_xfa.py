@@ -53,11 +53,17 @@ this.rawValue = (xfa.layout.page(this) + 10);</script></event></field>
 <draw name="ajutor" relevant="-print" x="10pt" y="60pt" w="480pt" h="20pt"><ui><textEdit/></ui><value><text>DOAR PE ECRAN</text></value><font typeface="Arial" size="12pt"/></draw>
 <field name="buton" relevant="-print" x="10pt" y="90pt" w="200pt" h="24pt"><ui><textEdit><border><edge/></border></textEdit></ui><font typeface="Arial" size="10pt"/><value><text>VALIDARE</text></value><bind match="none"/></field>
 <draw name="pagina2" x="10pt" y="10pt" w="480pt" h="30pt"><ui><textEdit/></ui><value><text>PAGINA A DOUA</text></value><font typeface="Arial" size="14pt"/></draw>
+<field name="tip" x="400pt" y="10pt" w="60pt" h="20pt"><ui><textEdit/></ui><font typeface="Arial" size="10pt"/></field>
+<subform name="secA" x="10pt" y="130pt" w="300pt" h="20pt"><draw x="0pt" y="0pt" w="300pt" h="20pt"><ui><textEdit/></ui><value><text>SECTIUNEA ALFA</text></value><font typeface="Arial" size="11pt"/></draw><event activity="initialize"><script contentType="application/x-javascript">if (this.parent.tip.rawValue == "1") this.presence = "visible"; else this.presence = "hidden";</script></event></subform>
+<subform name="secB" x="10pt" y="160pt" w="300pt" h="20pt"><draw x="0pt" y="0pt" w="300pt" h="20pt"><ui><textEdit/></ui><value><text>SECTIUNEA BETA</text></value><font typeface="Arial" size="11pt"/></draw><event activity="initialize"><script contentType="application/x-javascript">//this.presence = "visible";
+if (tip.rawValue == "2") this.presence = "visible"; else this.presence = "hidden";</script></event></subform>
+<subform name="secC" x="10pt" y="190pt" w="300pt" h="20pt"><draw x="0pt" y="0pt" w="300pt" h="20pt"><ui><textEdit/></ui><value><text>SECTIUNEA GAMA</text></value><font typeface="Arial" size="11pt"/></draw><event activity="initialize"><script contentType="application/x-javascript">this.presence = "hidden"; nuExista.camp.rawValue = 1;</script></event></subform>
 </subform>
 </subform>
 </template>"""
 DATASETS = ('<xfa:datasets xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/"><xfa:data><form1><cui>12345678</cui>'
-            "<denumire>EXEMPLU TEST SRL</denumire><suma>27525.5</suma><cif>4365</cif><bifa>1</bifa></form1></xfa:data>"
+            "<denumire>EXEMPLU TEST SRL</denumire><suma>27525.5</suma><cif>4365</cif><bifa>1</bifa><p2><tip>1</tip></p2>"
+            "</form1></xfa:data>"
             "</xfa:datasets>")
 
 
@@ -166,6 +172,10 @@ def main():
         check("numărul paginii din scriptul layout:ready (PAG n, cu decalajul din script), ca în Adobe", nums == ["11", "12"], nums)
         tot = [after(p, "PAGINI") for p in d]
         check("numărul total de pagini din scriptul layout:ready (xfa.layout.pageCount())", tot == ["7", "7"], tot)
+        last = d[-1].get_text()
+        check("scripturile initialize ale formularului ascund secțiunile, ca în Adobe (după datele lui)",
+              "SECTIUNEA ALFA" in last and "SECTIUNEA BETA" not in last, last[:200])
+        check("un script de inițializare care cade la jumătate nu ascunde nimic", "SECTIUNEA GAMA" in last, last[:200])
     check("a doua cerere vine din cache", xfaview.preview(xfa) == pv)
 
     print("== tipărirea, ca din Adobe ==")

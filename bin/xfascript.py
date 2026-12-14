@@ -37,6 +37,7 @@ class Run:
     log: list[str]                        # alerts, messages, a run error
     data: dict = field(repr=False)        # form1's data after the run
     attached: list = field(default_factory=list)  # the attachments left at the end [{name, path, zip}]
+    presence: dict = field(default_factory=dict)  # presence the scripts set {template path of names: value}
 
 
 def _local(tag: str) -> str:
@@ -178,4 +179,4 @@ def run(template: bytes, data: dict, expression: str, *, zip_name: str | None = 
         raise ScriptError(f"the form's scripts could not be run: {(proc.stderr or '').strip()[:300]}")
     out = json.loads(proc.stdout)
     return Run(xml=out.get("xml"), objects=out.get("objects") or {}, log=out.get("log") or [], data=out["data"],
-               attached=out.get("attached") or [])
+               attached=out.get("attached") or [], presence=out.get("presence") or {})

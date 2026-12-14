@@ -29,7 +29,7 @@ Run $py -m PyInstaller --noconfirm --clean --windowed --name 'PDF Sign' `
     --add-data "$(Join-Path $root 'editor');editor" `
     --hidden-import editor_server --hidden-import fx_sign --hidden-import signature_transparent --hidden-import certsign --hidden-import xfaview --hidden-import mdview `
     --hidden-import localtools --hidden-import winenv --hidden-import deps --hidden-import acp_chat --hidden-import anaf `
-    --hidden-import xfafill --hidden-import xfascript `
+    --hidden-import xfafill --hidden-import xfascript --hidden-import xfainit `
     --add-data "$(Join-Path $here 'tessdata');tessdata" `
     --add-data "$(Join-Path $root 'bin\xfa_emu.js');." `
     --collect-submodules pdf2docx --collect-data docx `

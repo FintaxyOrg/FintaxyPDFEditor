@@ -60,13 +60,19 @@ function attach(d) {
   d.phantom = false;
 }
 
+// presence set by the form's scripts (xfainit: its initialize scripts, run before PDF Sign draws the form), by the
+// template node's path of names: every value any instance got (the template holds one presence for all of them)
+const PRESENCE = {};
+function tpath(t) { const a = []; for (let x = t; x; x = x.parent) if (x.n) a.unshift(x.n); return a.join("."); }
+
 function som(t, data, idx, parentSom) {
   const self = {
     _t: t, _d: data, _i: idx, _p: parentSom,
     get name() { return t.n; },
     get index() { return idx; },
     get parent() { return parentSom; },
-    get presence() { return "visible"; }, set presence(v) {},
+    get presence() { return "visible"; },
+    set presence(v) { const k = tpath(t); (PRESENCE[k] = PRESENCE[k] || []).includes(String(v)) || PRESENCE[k].push(String(v)); },
     get access() { return "open"; }, set access(v) {},
     get mandatory() { return ""; }, set mandatory(v) {},
     get rawValue() {
@@ -181,7 +187,10 @@ const ctx = {
     get dataObjects() { return [...STORE.values()].map((o) => ({ name: o.name, path: o.path, size: o.size })); },
   } },
   console, Math, Number, String, Array, Date, parseInt, parseFloat, isNaN, RegExp, encodeURI, decodeURI,
+  __presence: PRESENCE,
 };
+// the root subform by its own name too (D112's is frmMAIN, not form1)
+if (TMPL.n && !(TMPL.n in ctx)) ctx[TMPL.n] = FORM1;
 // XFA scripts reach form1's own children by their bare names (universalCode, body1 ...)
 for (const c of TMPL.c || []) { if (c.n && !(c.n in ctx)) Object.defineProperty(ctx, c.n, { get: () => FORM1[c.n], configurable: true }); }
 vm.createContext(ctx);
@@ -205,4 +214,4 @@ for (const o of STORE.values()) {
   if (/\.xml$/i.test(o.name)) OUT = o.text; else OBJECTS[o.name] = o.text;
 }
 process.stdout.write(JSON.stringify({ xml: OUT, objects: OBJECTS, attached: ATTACHED, ret: ret === undefined ? null : String(ret),
-                                      log: LOG.slice(0, 60), data: strip(DATA) }));
+                                      log: LOG.slice(0, 60), data: strip(DATA), presence: PRESENCE }));
