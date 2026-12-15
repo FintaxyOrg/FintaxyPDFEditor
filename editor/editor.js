@@ -151,7 +151,16 @@ async function openDoc(path, page) {
   q.set('path', path)
   q.delete('sig')
   history.replaceState(null, '', '?' + q)
-  S.doc = await api('doc', { path })
+  // o declarație ANAF se desenează în 10-30 de secunde la prima deschidere: fără mesaj, fereastra goală pare blocată
+  const wait = h('div', { class: 'opening', role: 'status' }, h('span', { class: 'spin' }), h('b', {}, 'Se deschide documentul…'),
+    h('span', {}, 'Declarațiile ANAF durează până la un minut, doar prima dată.'))
+  const timer = setTimeout(() => document.body.append(wait), 500)
+  try {
+    S.doc = await api('doc', { path })
+  } finally {
+    clearTimeout(timer)
+    wait.remove()
+  }
   if (S.doc.path !== path && S.doc.mdSource) {
     // fișier Markdown: lucrăm mai departe cu PDF-ul lui de citit
     PATH = path = S.doc.path
@@ -620,7 +629,7 @@ function readEditBox(it) {
   it.text = texts.join('')
 }
 // Formular XFA dinamic (ANAF): paginile vin dintr-un PDF de vizualizare, deci aici e doar-citire.
-const XFA_LOCKED = 'Formularul inteligent (XFA) nu se poate modifica aici: îl citești, îl printezi și îl semnezi electronic.'
+const XFA_LOCKED = 'Formularul inteligent (XFA) se scrie cu „Completează”. Aici îl citești, îl printezi și îl semnezi electronic.'
 function startEdit(p, r) {
   if (S.doc.xfaView) return toast(XFA_LOCKED, { err: true })
   if (S.doc.signed) return toast('PDF-ul are semnătură digitală; nu-l modific.', { err: true })
@@ -1275,6 +1284,60 @@ function openLocalTool(t) {
     }
   })
 }
+// ---------- traducerea (bin/translate.py) ----------
+// Claude traduce textul, aplicația îl scrie la loc pe o copie. Durează, deci aici se vede cât a făcut și se poate opri.
+const LANGS = [['en', 'Engleză'], ['ro', 'Română'], ['ru', 'Rusă'], ['uk', 'Ucraineană'], ['fr', 'Franceză'], ['de', 'Germană'], ['it', 'Italiană'],
+  ['es', 'Spaniolă'], ['hu', 'Maghiară'], ['tr', 'Turcă'], ['pl', 'Poloneză'], ['bg', 'Bulgară']]
+const TR_STEPS = { read: 'Citesc textul…', ocr: 'Citesc paginile scanate…', translate: 'Traduc…', write: 'Scriu pagina tradusă…' }
+function openTranslate(t) {
+  const form = h('div', { class: 'form' })
+  const d = openDrawer(t.label, h('div', { class: 'db' }, form))
+  const about = h('span', { class: 'infomark', tabindex: 0, 'data-tip': tr('Textul documentului ajunge la Claude, pe contul tău. Originalul rămâne neatins. Verifică traducerea înainte să o folosești oficial.') }, 'i')
+  d.querySelector('.dh h2').append(' ', about)
+  d.querySelector('.dh').prepend(h('button', { class: 'icon', title: 'Înapoi la unelte', onclick: () => openTools() }, icon('back')))
+  if (changed().length) form.append(h('div', { class: 'warn' }, 'Ai modificări nesalvate. Unealta lucrează pe fișierul salvat; apasă întâi Salvează dacă vrei să le includă.'))
+  const last = localStorage.getItem('fx-translate') || 'en'
+  const read = localField(form, { type: 'select', label: 'Traduc în', def: last, options: LANGS })
+  const pages = localField(form, { type: 'pages', label: 'Paginile' })
+  const both = localField(form, { type: 'check', label: 'Pune și pagina originală, înaintea celei traduse' })
+  const go = h('button', { class: 'primary', type: 'button' }, 'Tradu')
+  const stop = h('button', { class: 'secondary', type: 'button', hidden: true }, 'Oprește')
+  const result = h('div', { role: 'status' })
+  form.append(h('div', { class: 'buttons' }, go, stop), result)
+  const path = PATH
+  let id = ''
+  stop.addEventListener('click', () => { stop.disabled = true; post('translate/cancel', { id }).catch(() => {}) })
+  go.addEventListener('click', async () => {
+    localStorage.setItem('fx-translate', read())
+    go.disabled = true
+    const line = h('span', {}, TR_STEPS.read)
+    result.replaceChildren(h('div', { class: 'result' }, h('span', { class: 'spin' }), line))
+    try {
+      let r = await post('translate', { path, lang: read(), pages: pages(), both: both() })
+      id = r.id
+      stop.disabled = false
+      stop.hidden = r.state !== 'running'
+      while (r.state === 'running') {
+        await new Promise(ok => setTimeout(ok, 700))
+        r = await api('translate/status', { id })
+        line.textContent = tr(TR_STEPS[r.step]) + (r.step === 'translate' && r.total > 1 ? ` ${r.done}/${r.total}` : '')
+      }
+      if (r.state === 'done') {
+        result.replaceChildren(showResult(r.result))
+        if (!form.isConnected) toast(`Traducerea e gata: ${base(r.result.out)}`)
+      } else if (r.state === 'cancelled') result.replaceChildren(h('div', { class: 'result' }, 'Oprit. Nu am scris nimic.'))
+      else {
+        result.replaceChildren(h('div', { class: 'result err' }, r.error,
+          r.setup ? h('div', { class: 'rb' }, h('button', { class: 'secondary', type: 'button', onclick: () => openChat() }, 'Conectează Claude')) : null))
+      }
+    } catch (err) {
+      result.replaceChildren(h('div', { class: 'result err' }, err.message))
+    } finally {
+      go.disabled = false
+      stop.hidden = true
+    }
+  })
+}
 // Uneltele care au rămas doar în Stirling: fără el, un mesaj cu ce e de instalat în loc de o eroare.
 const needsStirling = t => !t.local && !t.custom && !t.native && t.endpoint && !S.app.stirling
 const refreshStirling = async () => { if (!S.app.stirling) { try { S.app.stirling = (await api('info')).stirling } catch { /* rămâne cum era */ } } }
@@ -1284,6 +1347,7 @@ async function openToolForm(t) {
   if (t.custom === 'bulksign') return openBulkSign()
   if (t.custom === 'organize') return openOrganize()
   if (t.custom === 'anaf') return openAnaf()
+  if (t.custom === 'translate') return openTranslate(t)
   if (t.local) return openLocalTool(t)
   await refreshStirling()
   const body = h('div', { class: 'db' })
@@ -1793,7 +1857,9 @@ function renderDocBar() {
   const rows = []
   if (d.xfa) {
     rows.push(h('div', { class: 'row' }, h('b', {}, 'Formular inteligent (XFA)'),
-      h('span', {}, 'ca declarațiile ANAF. Îl poți citi și semna electronic aici; datele se completează în programul ANAF sau în Adobe Reader.')))
+      h('span', {}, d.xfaFill ? (d.signed ? 'declarație ANAF semnată' : 'declarație ANAF') : 'ca declarațiile ANAF. Îl poți citi și semna electronic aici; datele se completează în programul ANAF sau în Adobe Reader.'),
+      d.xfaFill ? h('button', { class: d.signed ? 'secondary' : 'primary', title: d.signed ? 'Faci o copie nesemnată, cu aceleași date; fișierul semnat rămâne neatins' : 'Scrii în câmpuri și apeși butoanele formularului (VALIDARE, +, −), ca în Adobe', onclick: () => openLive(PATH) }, fillLabel(d)) : null,
+      d.adobe ? h('button', { class: 'secondary', onclick: () => post('open', { path: PATH, how: 'adobe' }).catch(err => toast(err.message, { err: true })) }, 'Deschide în Adobe') : null))
     if (d.xfaPrepare) rows.push(h('div', { class: 'row' }, h('b', {}, 'Formular nevalidat'),
       h('span', {}, 'fără XML-ul declarației (așa îl dă programul de contabilitate). Îl validezi aici, ca în Adobe: XML-ul, validatorul ANAF, apoi formularul validat de semnat.'),
       h('button', { class: 'primary', onclick: () => openAnaf(PATH) }, 'Validează formularul')))
@@ -1816,6 +1882,29 @@ function renderDocBar() {
       h('button', { class: 'primary', onclick: openCertSign }, 'Semnează electronic')))
   }
   if (rows.length) main.prepend(h('div', { class: 'docbar', id: 'docbar' }, ...rows))
+}
+
+// Completarea formularului ANAF, ca în Adobe (editor/xfa/live.js), peste tot editorul; la salvare deschide copia făcută.
+const fillLabel = d => d.signed ? 'Completează o copie' : 'Completează'
+// Pagina formularului e o imagine: cine apasă pe un câmp sau pe un buton al ei (VALIDARE, +) află de unde merge
+let press = null, hint = null
+main.addEventListener('pointerdown', e => { press = e.button === 0 && e.target.closest('.page') && !e.target.closest('.pin, .item, button') ? [e.clientX, e.clientY] : null })
+main.addEventListener('pointerup', e => {
+  if (!press || !S.doc?.xfaFill || S.tool !== 'select' || hint?.isConnected || Math.hypot(e.clientX - press[0], e.clientY - press[1]) > 4) return
+  hint = toast(S.doc.signed ? 'Formularul e semnat, deci butoanele lui sunt oprite.' : 'Câmpurile și butoanele formularului merg după „Completează”.', { action: { label: fillLabel(S.doc), fn: () => openLive(PATH) } })
+})
+
+function openLive(path) {
+  const frame = h('iframe', { class: 'live', title: 'Completează formularul', src: '/editor/xfa/live.html?' + new URLSearchParams({ t: TOKEN, path, lang: lang() }) })
+  const done = e => {
+    if (e.source !== frame.contentWindow || e.origin !== location.origin || !e.data?.fxLive) return
+    removeEventListener('message', done)
+    frame.remove()
+    if (e.data.fxLive === 'saved') openDoc(e.data.out).then(() => toast(`Salvat: ${base(e.data.out)}`)).catch(err => toast(err.message, { err: true }))
+  }
+  addEventListener('message', done)
+  document.body.append(frame)
+  frame.addEventListener('load', () => frame.contentWindow.focus())
 }
 
 function showResult(r) {

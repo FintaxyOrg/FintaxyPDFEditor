@@ -131,6 +131,15 @@ def is_xfa_view(path: str) -> bool:
 XFA_LOCKED = "Formularul inteligent (XFA) nu se poate modifica aici: îl citești, îl printezi și îl semnezi electronic."
 
 
+def xfa_can_fill(path: str) -> bool:
+    import xfalive
+    try:
+        return xfalive.can_fill(path)
+    except Exception:
+        traceback.print_exc()
+        return False
+
+
 def xfa_prepare(path: str) -> str:
     import xfaprep
     return xfaprep.kind(path)
@@ -147,6 +156,11 @@ def md_source(path: str):
     return mdview.source(path)
 
 
+def has_adobe() -> bool:
+    import winenv
+    return bool(winenv.adobe())
+
+
 def doc_info(path: str) -> dict:
     with LOCK:
         doc = open_doc(path)
@@ -160,13 +174,15 @@ def doc_info(path: str) -> dict:
             # Formular XFA dinamic: paginile vin din PDF-ul de vizualizare, deci documentul e doar-citire aici.
             "xfaView": view is not doc,
             "signed": fx_sign.is_signed(doc),
+            # formular ANAF care se completează aici; cel semnat, ca o copie nesemnată
+            "xfaFill": bool(xfa) and xfa_can_fill(path),
             "sigfields": fx_sign.signature_fields(doc),
             # Formular XFA dinamic: casetele de semnătură din formular (semnătura vizibilă, ca în Acrobat), nesemnate.
             "xfaSigfields": xfa_sigfields(doc) if view is not doc else [],
             # D300 inteligent nevalidat, fără XML (scos din SAGA Web): se poate valida aici, ca în Adobe
             "xfaPrepare": xfa_prepare(path) if view is not doc else "",
             # Formularele XFA (ANAF) se completează în programul lor: Adobe citește datele din XFA, nu din câmpuri.
-            "xfa": xfa, "fields": 0 if xfa else sum(1 for p in doc for w in p.widgets()
+            "xfa": xfa, "adobe": bool(xfa and has_adobe()), "fields": 0 if xfa else sum(1 for p in doc for w in p.widgets()
                                                     if w.field_type in fx_sign.FIELD_KINDS and not w.field_flags & 1),
             "attachments": attachments(doc),
         }
@@ -970,7 +986,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if path.startswith("/editor/"):
                 f = (EDITOR_DIR / path[len("/editor/"):]).resolve()
                 if EDITOR_DIR.resolve() in f.parents and f.is_file():
-                    ctype = mimetypes.guess_type(str(f))[0] or "application/octet-stream"
+                    ctype = "text/javascript" if f.suffix == ".mjs" else mimetypes.guess_type(str(f))[0] or "application/octet-stream"
                     if ctype.startswith("text/") or ctype.endswith("javascript"):
                         ctype += "; charset=utf-8"
                     return self.send(200, ctype, f.read_bytes())
@@ -983,6 +999,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     # Fișier Markdown sau Word: editorul primește PDF-ul lui de citit (și calea acestuia, cu care lucrează mai departe)
                     return self.json(doc_info(str(mdview.preview(q["path"]))))
                 return self.json(doc_info(q["path"]))
+            if path == "/api/xfa/doc.pdf":       # formularul deschis la completat, cu datele și starea de acum
+                import xfalive
+                return self.send(200, "application/pdf", xfalive.get(q.get("id")).drawing())
+            if path == "/api/xfa/fonts.json":
+                import xfaview
+                return self.json([dict(zip(("file", "family", "weight", "style"), (n, *xfaview.FONT_FILES[n]))) for n in xfaview.adobe_fonts()])
+            if path == "/api/xfa/font":
+                import xfaview
+                f = xfaview.adobe_fonts().get(q.get("f") or "")
+                return self.send(200, "font/otf", f.read_bytes(), cache=True) if f else self.send(404, "text/plain", b"")
             if path == "/api/page":
                 return self.send(200, "image/png", page_png(q["path"], int(q["n"]), int(q.get("w", 1600))), cache=True)
             if path == "/api/printpage":
@@ -1063,6 +1089,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 import desktop
                 cfg = desktop.settings()
                 return self.json(acp_chat.options({"model": cfg.get("chatModel"), "effort": cfg.get("chatEffort")}))
+            if path == "/api/translate/status":
+                import translate
+                return self.json(translate.status(q.get("id")))
             if path == "/api/chat/usage":
                 import acp_chat
                 return self.json(acp_chat.usage(force=q.get("force") == "1"))
@@ -1092,6 +1121,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return None
         try:
             b = self.body()
+            if path == "/api/xfa":               # completarea formularelor ANAF (bin/xfalive.py)
+                import xfalive
+                try:
+                    res = xfalive.request(b)
+                except xfalive.LiveError as err:
+                    return self.json({"ok": False, "error": str(err)}, 400)
+                if res.get("out"):
+                    with LOCK:
+                        _docs.pop(res["out"].lower(), None)
+                    event("saved", source=str(xfalive.get(b.get("id")).path), out=res["out"])
+                return self.json(res)
             if path == "/api/save":
                 with LOCK:
                     src = Path(b["path"])
@@ -1235,6 +1275,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if res.get("pdf"):
                     event("tool", source=b["path"], out=res["pdf"], tool="Validare și semnare declarații", kind="pdf")
                 return self.json(res)
+            if path == "/api/translate":
+                # Traducerea cu Claude (bin/translate.py): pornește în fundal, editorul întreabă cum stă.
+                import translate
+                return self.json(translate.start(b["path"], b.get("lang") or "", b.get("pages") or "", bool(b.get("both"))))
+            if path == "/api/translate/cancel":
+                import translate
+                return self.json(translate.cancel(b.get("id")))
             if path == "/api/certsign/cancel":
                 import certsign
                 return self.json({"ok": True, "cancelled": certsign.cancel()})
@@ -1390,6 +1437,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     import winenv
                     # un .md sau un Word deschis: arătăm fișierul omului, nu PDF-ul de citit din folderul aplicației
                     winenv.show_in_explorer(md_source(p) or p)
+                elif b.get("how") == "adobe":
+                    import winenv
+                    exe = winenv.adobe()
+                    if not exe:
+                        return self.json({"ok": False, "error": "Adobe Reader nu e instalat pe calculatorul ăsta."}, 400)
+                    subprocess.Popen([exe, p])
                 else:
                     os.startfile(p)  # noqa: S606 - deschide fișierul cu aplicația lui
                 return self.json({"ok": True})
@@ -1493,6 +1546,8 @@ def run(srv):
                 sys.modules["acp_chat"].shutdown()
         except Exception:
             pass
+        if "xfalive" in sys.modules:      # formularele deschise la completat: oprim motorul fiecăruia
+            sys.modules["xfalive"].close_all()
 
 
 def serve(lib: str):

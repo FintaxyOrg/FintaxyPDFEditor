@@ -25,6 +25,7 @@ const A = '/api/v1/'
 // local: unealta făcută în aplicație (bin/localtools.py), fără Stirling; fields = formularul ei.
 export const TOOLS = [
   { id: 'edit', group: 'rec', label: 'Editează text', native: 'edit', desc: 'Click pe orice rând din PDF și îl rescrii direct pe pagină.' },
+  { id: 'translate', group: 'rec', label: 'Traducere', custom: 'translate', desc: 'O copie tradusă de Claude, cu aceeași așezare în pagină.' },
   { id: 'organize', group: 'rec', label: 'Organizează paginile', custom: 'organize', desc: 'Ordonezi, ștergi și rotești paginile, cu miniaturi (tasta P).' },
   { id: 'merge', group: 'rec', label: 'Unește PDF-uri', endpoint: A + 'general/merge-pdfs', local: 'merge', desc: 'Lipește alte PDF-uri după cel deschis.', fields: [{ name: 'files', type: 'files', kind: 'pdf', label: 'PDF-urile de pus după cel deschis', required: true }] },
   { id: 'compress', group: 'rec', label: 'Comprimă', endpoint: A + 'misc/compress-pdf', local: 'compress', desc: 'Micșorează fișierul (imaginile, fonturile).', fields: [{ name: 'level', type: 'select', label: 'Cât de mult', def: 'mediu', options: [['usor', 'Ușor (calitate mare)'], ['mediu', 'Mediu'], ['puternic', 'Puternic (fișier cât mai mic)']] }] },

@@ -59,6 +59,21 @@ def main():
     (cache / "origin.json").write_text(json.dumps({"source": str(folder / "nota.md")}), encoding="utf-8")
     check("Markdown / Word: se arată fișierul omului", editor_server.md_source(str(cache / "nota.pdf")) == folder / "nota.md")
 
+    import desktop
+    check("calea de la Windows: fișierul existent", desktop.existing(str(pdf)) == str(pdf))
+    check("calea de la Windows: fișier lipsă", desktop.existing(str(folder / "lipsă.pdf")) == "")
+    real = Path.is_file
+    Path.is_file = lambda self: False  # ca pe un PC fără căi lungi activate
+    try:
+        check("cale lungă: prefixul care o face citibilă", desktop.existing(str(pdf)) == "\\\\?\\" + str(pdf), desktop.existing(str(pdf)))
+    finally:
+        Path.is_file = real
+    check("cale lungă: Explorer o primește fără prefix", winenv.explorer_cmd("\\\\?\\" + str(pdf)) == f'explorer.exe /select,"{pdf}"')
+    out = sys.stdout  # start() mută stdout în jurnal
+    os.environ["FX_TEST_ALERT"] = str(tmp / "alert.txt")
+    desktop.start([str(folder / "lipsă.pdf")])
+    sys.stdout = out
+    check("fișier lipsă: mesaj cu calea lui", "lipsă.pdf" in (tmp / "alert.txt").read_text(encoding="utf-8"))
     if "--real" in sys.argv:
         before = windows()
         winenv.show_in_explorer(pdf)

@@ -7,7 +7,9 @@ atribut cu atribut. Aici îl folosește xfafill (formularul colorat completat di
 from __future__ import annotations
 
 import html
+import functools
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -17,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 EMULATOR = Path(__file__).with_name("xfa_emu.js")
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 XFA_DATA = "{http://www.xfa.org/schema/xfa-data/1.0/}"
 _CONTAINERS = ("subform", "field", "exclGroup", "subformSet", "area")
 #: template children never walked for containers (properties, scripts, page layout)
@@ -165,13 +168,46 @@ def node_binary() -> str:
     return exe
 
 
+@functools.lru_cache(maxsize=8)
+def _permission_flag(exe: str) -> str:
+    """Opțiunea care îi ia lui Node accesul la fișiere și programe, după versiunea lui ("" la cele prea vechi)."""
+    try:
+        out = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=20, creationflags=NO_WINDOW).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    m = re.match(r"v(\d+)\.(\d+)", out.strip())
+    v = (int(m[1]), int(m[2])) if m else (0, 0)
+    if v >= (23, 5) or (22, 13) <= v < (23, 0):
+        return "--permission"
+    return "--experimental-permission" if v >= (20, 0) else ""
+
+
+def sandboxed(script: Path, *flags: str) -> dict:
+    """args + env pentru a porni un motor care rulează scripturile din PDF. Modulul vm din Node nu e o izolare: un PDF
+    făcut cu rea intenție iese din el. De aceea procesul pornește fără drept la fișiere (în afară de motor) și fără drept
+    de a porni programe, iar variabilele de mediu ale aplicației (tokenul editorului, chei) nu ajung la el."""
+    exes = [node_binary()]
+    try:
+        import deps
+        exes += [str(p) for p in (deps.COMP / "node").glob("*/node.exe")]
+    except Exception:  # noqa: BLE001
+        pass
+    for exe in exes:
+        flag = _permission_flag(exe)
+        if flag:
+            env = {k: os.environ[k] for k in ("SystemRoot", "SystemDrive", "TEMP", "TMP") if k in os.environ}
+            return {"args": [exe, flag, f"--allow-fs-read={script}", *flags, str(script)], "env": env,
+                    "creationflags": NO_WINDOW}
+    raise ScriptError("Node.js de pe calculator e prea vechi pentru formularele ANAF. Instalează versiunea nouă de pe nodejs.org.")
+
+
 def run(template: bytes, data: dict, expression: str, *, zip_name: str | None = None,
         timeout: float = 180) -> Run:
     """zip_name: the file name importDataObject answers with (the ZIP of scanned documents D700 asks for)."""
     payload = json.dumps({"tmpl": template_tree(template), "scripts": scripts(template), "data": data,
                           "expr": expression, "zip": zip_name})
     try:
-        proc = subprocess.run([node_binary(), str(EMULATOR)], input=payload, capture_output=True, text=True,
+        proc = subprocess.run(**sandboxed(EMULATOR), input=payload, capture_output=True, text=True,
                               encoding="utf-8", timeout=timeout)
     except subprocess.TimeoutExpired as exc:
         raise ScriptError(f"the form's scripts ran longer than {timeout:.0f} s") from exc

@@ -28,12 +28,32 @@ def explorer_cmd(path) -> str:
     ("/select,C:\\A B\\x.pdf"), iar Explorer nu-l înțelege și deschide Documents. Ghilimelele stau doar pe cale."""
     p = os.path.normpath(str(path))
     if os.path.isfile(p):
+        p = p.removeprefix("\\\\?\\")  # Explorer nu înțelege prefixul căilor lungi
         return f'explorer.exe /select,"{p}"'
     if not os.path.isdir(p):  # fișier mutat sau șters: măcar folderul lui; altfel Explorer ar deschide tot Documents
         p = os.path.dirname(p)
         if not os.path.isdir(p):
             raise FileNotFoundError(f"Nu mai găsesc folderul: {p}")
     return f'explorer.exe "{p}"'
+
+
+def adobe() -> str:
+    """Adobe Acrobat / Reader de pe calculator ("" dacă nu e): completează formularele XFA ale ANAF, cu scripturile lor."""
+    if "FX_TEST_ADOBE" in os.environ:
+        return os.environ["FX_TEST_ADOBE"]
+    import winreg
+    for exe in ("Acrobat.exe", "AcroRd32.exe"):
+        for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+            for view in (winreg.KEY_WOW64_64KEY, winreg.KEY_WOW64_32KEY):
+                try:
+                    with winreg.OpenKey(hive, rf"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exe}", 0,
+                                        winreg.KEY_READ | view) as k:
+                        p = os.path.expandvars(winreg.QueryValueEx(k, "")[0].strip().strip('"'))
+                        if os.path.isfile(p):
+                            return p
+                except OSError:
+                    pass
+    return ""
 
 
 def show_in_explorer(path):

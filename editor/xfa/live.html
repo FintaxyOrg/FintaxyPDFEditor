@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<title>Completează formularul</title>
+<link rel="stylesheet" href="pdf_viewer.css">
+<link rel="stylesheet" href="forms.css">
+<link rel="stylesheet" href="live.css">
+</head>
+<body>
+<header>
+  <b id="name"></b>
+  <span class="info" id="info" tabindex="0">i</span>
+  <span class="grow"></span>
+  <button class="icon" id="zout" aria-label="Micșorează">−</button><span id="pct">100%</span><button class="icon" id="zin" aria-label="Mărește">+</button>
+  <button id="close"></button>
+  <button class="primary" id="save"></button>
+</header>
+<div id="busy" hidden></div>
+<main id="pages"></main>
+<div id="toasts"></div>
+<script type="module" src="live.js"></script>
+</body>
+</html>

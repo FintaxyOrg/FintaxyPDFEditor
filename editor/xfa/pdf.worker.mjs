@@ -39064,9 +39064,9 @@ class XFAObject {
   [$clone]() {
     const clone = Object.create(Object.getPrototypeOf(this));
     for (const $symbol of Object.getOwnPropertySymbols(this)) {
-      try {
+      if (Object.getOwnPropertyDescriptor(this, $symbol).writable) {
         clone[$symbol] = this[$symbol];
-      } catch {
+      } else {
         shadow(clone, $symbol, this[$symbol]);
       }
     }
@@ -40658,10 +40658,10 @@ function fxCheckBox(button, input) {
     borderRadius: round ? "50%" : "0",
     background: fill || "transparent"
   };
-  if (input.attributes.checked) {
+  if (input.attributes.checked || fxLive) {
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">${FX_MARKS[mark] || FX_MARKS.cross}</svg>`;
     style.backgroundImage = `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
-    style.backgroundSize = "100% 100%";
+    style.backgroundSize = input.attributes.checked || !fxLive ? "100% 100%" : "0 0";
   }
   // Învelișul ia locul elementului <input> (pdf.js îi pune apoi înălțimea câmpului) și tot spațiul rămas lângă textul
   // bifei, ca în Adobe: căsuța, de mărimea din șablon, stă centrată în el.
@@ -40712,6 +40712,58 @@ function fxFixBmp(buffer) {
   const fixed = new Uint8Array(buffer);
   new DataView(fixed.buffer).setUint32(10, 14 + hdr + masks + colors * 4, true);
   return fixed;
+}
+let fxLive = false;
+function fxApply(form, state) {
+  // Formularul deschis la completat (editor/xfa/live.html): motorul lui (bin/xfa_live.js) trimite ce au schimbat
+  // scripturile (vizibil / ascuns, acces, obligatoriu, texte), pe căi „form1[0].sub2[0].camp[0]”. Aceeași numerotare
+  // ca în motor: containerele fără nume, <area> și <subformSet> nu intră în cale. Câmpurile își țin calea (fxPath).
+  fxLive = true;
+  const isBox = n => n instanceof Subform || n instanceof SubformSet || n instanceof Area || n instanceof ExclGroup;
+  const visit = (node, path, count) => {
+    for (const child of node[$getChildren]()) {
+      if (!isBox(child) && !(child instanceof Field) && !(child instanceof Draw)) {
+        continue;
+      }
+      if (!child.name || child instanceof SubformSet || child instanceof Area) {
+        if (isBox(child)) {
+          visit(child, path, count);
+        }
+        continue;
+      }
+      const k = count.get(child.name) || 0;
+      count.set(child.name, k + 1);
+      child.fxPath = `${path}.${child.name}[${k}]`;
+      const o = state[child.fxPath];
+      if (o) {
+        if (o.p) {
+          child.presence = o.p;
+        }
+        if (o.a) {
+          child.access = o.a;
+        }
+        if (o.m && child.validate) {
+          child.validate.nullTest = o.m;
+        }
+        if (o.c !== undefined && child.caption) {
+          child.caption[$setValue] ? child.caption[$setValue](createText(o.c)) : null;
+        }
+        if (o.v !== undefined && child instanceof Draw) {
+          child[$setValue](createText(o.v));
+        }
+      }
+      if (isBox(child)) {
+        visit(child, child.fxPath, new Map());
+      }
+    }
+  };
+  for (const top of form[$getChildren]()) {
+    if (top instanceof Subform && top.name) {
+      top.fxPath = `${top.name}[0]`;
+      visit(top, top.fxPath, new Map());
+      return;
+    }
+  }
 }
 /* ---- sfârșit Fintaxy ---- */
 class AppearanceFilter extends StringObject {
@@ -42524,6 +42576,9 @@ class Field extends XFAObject {
     setAccess(this, classNames);
     if (this.name) {
       attributes.xfaName = this.name;
+    }
+    if (this.fxPath) {
+      attributes["data-fx-path"] = this.fxPath;
     }
     const children = [];
     const html = {
@@ -48605,11 +48660,16 @@ class XFAParser extends XMLParserBase {
 class XFAFactory {
   constructor(data) {
     try {
+      const fxState = data.fxstate;
+      delete data.fxstate;
       this.root = new XFAParser().parse(XFAFactory._createDocument(data));
       const binder = new Binder(this.root);
       this.form = binder.bind();
       this.dataHandler = new DataHandler(this.root, binder.getData());
       this.form[$globalData].template = this.form;
+      if (fxState) {
+        fxApply(this.form, JSON.parse(fxState));
+      }
     } catch (e) {
       warn(`XFA - an error occurred during parsing and binding: ${e}`);
     }
@@ -55028,6 +55088,7 @@ class PDFDocument {
       connectionSet: "",
       localeSet: "",
       stylesheet: "",
+      fxstate: "",
       "/xdp:xdp": ""
     };
     if (xfa instanceof BaseStream && !xfa.isEmpty) {

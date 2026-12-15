@@ -611,3 +611,8 @@ button.primary.big { height: 40px; padding: 0 22px; font-size: 14.5px; border-ra
 .anaf-note { margin-top: 12px; }
 .anaf-sign { margin-top: 14px; }
 .anaf-sign .grp { padding-left: 0; }
+/* cât se deschide documentul (declarațiile ANAF: 10-30 s) */
+.opening { position: fixed; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; pointer-events: none; }
+.opening .spin { width: 28px; height: 28px; border: 3px solid currentColor; border-right-color: transparent; border-radius: 50%; opacity: .5; animation: opening-spin 1s linear infinite; }
+@keyframes opening-spin { to { transform: rotate(360deg) } }
+iframe.live { position: fixed; inset: 0; z-index: 60; width: 100%; height: 100%; border: 0; background: var(--panel); }
