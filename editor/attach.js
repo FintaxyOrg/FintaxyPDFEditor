@@ -28,7 +28,7 @@ export function init(ctx) {
   badge = h('span', { class: 'count', hidden: true })
   rail = h('button', { 'data-panel': 'attach', title: 'Atașamente' }, svg('clip'), badge)
   rail.addEventListener('click', () => panel.hidden ? show(true) : close())
-  ctx.$('#rail').append(rail)
+  ctx.$('#railClaude').before(rail)
   const b = (id, title, ic, fn) => h('button', { class: 'icon', type: 'button', 'data-act': id, title, onclick: fn }, ic)
   buttons = {
     open: b('open', 'Deschide', icon('open'), () => run('open').catch(fail)),

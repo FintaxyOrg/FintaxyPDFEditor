@@ -101,7 +101,7 @@ body:not([data-tool=select]) .sigtag { pointer-events: none; }
 .dock .an { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dock .meta { flex: none; color: var(--muted); font-size: 12px; }
 .dock .at button.secondary { flex: none; height: 26px; padding: 0 8px; font-size: 12px; color: var(--ink); }
-.rail [data-panel=attach] { position: relative; order: 1; } /* sub Claude, care se pune mai târziu */
+.rail [data-panel=attach] { position: relative; }
 .rail [data-panel=attach].on .count { box-shadow: 0 0 0 1.5px #fff; }
 
 /* ---- pagini ---- */
