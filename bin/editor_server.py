@@ -1539,7 +1539,8 @@ def run(srv):
     if STANDALONE:
         threading.Thread(target=watchdog, args=(srv,), daemon=True).start()
     if Stirling.install_dir():
-        Stirling.warm()
+        if not os.environ.get("FX_NO_COMPONENTS"):  # testele: Stirling rămâne pornit după editor, deci fiecare ar lăsa unul în urmă
+            Stirling.warm()
     if STANDALONE:
         # Componentele care lipsesc (LibreOffice, Stirling, Node.js, legătura cu Claude) vin singure, în fundal.
         try:
