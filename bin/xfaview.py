@@ -11,9 +11,10 @@ import http.server
 import json
 import os
 import secrets
-import subprocess
+import shutil
 import sys
 import threading
+import time
 from pathlib import Path
 
 import fitz
@@ -22,12 +23,12 @@ import fx_sign
 
 XFA_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent)) / "editor" / "xfa"
 CACHE = fx_sign.STATE / "xfa"
-NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 PLACEHOLDER = ("please wait", "proper contents of the document")
 TYPES = {".html": "text/html; charset=utf-8", ".mjs": "text/javascript", ".js": "text/javascript", ".css": "text/css",
          ".pdf": "application/pdf", ".json": "application/json", ".otf": "font/otf", ".ttf": "font/ttf"}
 _lock = threading.Lock()
-_failed: dict = {}
+_failed: dict = {}  # cheia -> (când, de ce)
+RETRY = 60          # secunde: o deschidere nereușită nu blochează formularul până la repornirea aplicației
 
 # Fonturile Adobe ale formularelor ANAF (Myriad Pro, Minion Pro) nu sunt în Windows, dar vin cu Acrobat / Adobe Reader.
 # Dacă sunt pe calculator, formularul se desenează cu ele (ca în Adobe); altfel pdf.js pune un font asemănător.
@@ -146,12 +147,29 @@ def _serve(pdf: bytes, wait: int):
     return server, f"http://127.0.0.1:{server.server_address[1]}/{token}/xfa.html", sigs
 
 
-def _print(url: str, out: Path, timeout: int):
-    profile = CACHE / "profile"
-    subprocess.run([fx_sign.browser(), "--headless=new", "--disable-gpu", f"--user-data-dir={profile}", "--no-first-run",
-                    "--no-pdf-header-footer",
-                    f"--print-to-pdf={out}", url],
-                   capture_output=True, timeout=timeout, creationflags=NO_WINDOW, stdin=subprocess.DEVNULL)
+def _draw(pdf: bytes, out: Path, timeout: int, printing: bool) -> tuple:
+    """(desenat?, casetele de semnătură, motivul). A doua încercare are un profil Edge nou: cel obișnuit poate fi stricat
+    sau ținut de un Edge rămas pornit."""
+    why = ""
+    for profile in (CACHE / "profile", CACHE / f"profile-{secrets.token_hex(4)}"):
+        out.unlink(missing_ok=True)
+        server, url, boxes = _serve(pdf, timeout - 30)
+        t0 = time.time()
+        try:
+            fx_sign.print_page(url + ("?print=1" if printing else ""), out, profile, timeout)
+            why = ""
+        except Exception as e:  # noqa: BLE001 - Edge lipsă sau blocat
+            why = f"{type(e).__name__}: {e}"
+        finally:
+            server.shutdown()
+            server.server_close()
+        if profile.name != "profile":
+            shutil.rmtree(profile, ignore_errors=True)
+        if _good(out):
+            return True, boxes, ""
+        why = why or f"Edge s-a oprit după {time.time() - t0:.1f} s fără formular ({'PDF nefolosibil' if out.exists() else 'niciun PDF'})"
+        print(f"xfa: {why}", file=sys.stderr)
+    return False, [], why
 
 
 def _good(pdf: Path) -> bool:
@@ -227,24 +245,18 @@ def preview(path, timeout: int = 150, printing: bool = False):
     with _lock:
         if target.exists():
             return target
-        if key in _failed:
+        if key in _failed and time.time() - _failed[key][0] < RETRY:
             return None
         CACHE.mkdir(parents=True, exist_ok=True)
         tmp = CACHE / f"{key}-{os.getpid()}.tmp.pdf"
         tmp.unlink(missing_ok=True)
         import xfainit  # ce ascund scripturile initialize ale formularului (D112: secțiunile A-D), ca în Adobe
-        server, url, boxes = _serve(xfainit.apply(path.read_bytes()), timeout - 30)
-        try:
-            _print(url + ("?print=1" if printing else ""), tmp, timeout)
-        except Exception as e:  # Edge lipsă sau blocat: editorul arată pagina din fișier, ca până acum
-            _failed[key] = str(e)
-        finally:
-            server.shutdown()
-            server.server_close()
-        if not _good(tmp):
+        ok, boxes, why = _draw(xfainit.apply(path.read_bytes()), tmp, timeout, printing)
+        if not ok:  # editorul arată pagina din fișier
             tmp.unlink(missing_ok=True)
-            _failed.setdefault(key, "Edge nu a putut desena formularul.")
+            _failed[key] = (time.time(), why)
             return None
+        _failed.pop(key, None)
         if not printing:
             try:  # casetele de semnătură ale formularului: semnarea vizibilă (xfasign) le folosește ca loc al câmpului
                 (CACHE / f"{key}.sigs.json").write_text(json.dumps(boxes), encoding="utf-8")

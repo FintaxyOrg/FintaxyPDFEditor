@@ -609,7 +609,11 @@ function fire(n, on, ref = "") {
 }
 function calc(n) {
   const was = TRACK; TRACK = new Set();
-  try { run(n, n.t.calc, `${n.t.n}::calculate`); } finally { n.calcDeps = TRACK; n.calcStruct = STRUCT; TRACK = was; }
+  const old = n.v;
+  try {
+    run(n, n.t.calc, `${n.t.n}::calculate`);
+    if (/NaN/.test(String(n.v ?? "")) && old != null && old !== "" && !/NaN/.test(String(old))) { setRaw(n, old); LOG.push(`${n.t.n}::calculate: NaN, rămâne ${old}`); }
+  } finally { n.calcDeps = TRACK; n.calcStruct = STRUCT; TRACK = was; }
 }
 function settle(all) {           // recalculează ce depinde de valorile schimbate, până nu se mai schimbă nimic
   let dirty = new Set(CHANGED);

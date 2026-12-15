@@ -62,7 +62,7 @@ def main(folder: Path):
         print(f"Nu există {exe}: rulează întâi app\\build.ps1")
         return 2
     f = make_fixtures.make(folder / "docs")
-    env = {**os.environ, "FX_STATE": str(folder / "state"), "FX_PORT": PORT, "FX_TOKEN": "test", "FX_NO_COMPONENTS": "1", "FX_WINDOW_POS": "-3000,100",
+    env = {**os.environ, "FX_STATE": str(folder / "state"), "FX_PORT": PORT, "FX_TOKEN": "test", "FX_NO_COMPONENTS": "1", "FX_WINDOW_POS": "-3000,100", "__COMPAT_LAYER": "Installer",
            "FX_TEST_PFX": str(f["pfx_ec"]), "FX_TEST_PFX_PASS": make_fixtures.PFX_PASS,
            "FX_ACP_CMD": json.dumps([sys.executable, str(ROOT / "tests" / "fake_acp_agent.py")])}
     (folder / "state").mkdir(parents=True, exist_ok=True)
@@ -116,6 +116,12 @@ def main(folder: Path):
         for ln in r.stdout.splitlines():
             if ln.startswith(("A.", "B.", "C.")) or "FAIL" in ln:
                 print("      " + ln)
+
+        # formularul ANAF se desenează, și cu marcajul pe care Windows îl pune la pornirea din Explorer / instalator
+        form = folder / "docs" / "d300-vazut.pdf"
+        form.write_bytes((ROOT / "tests" / "data" / "d300_saga_gbtest.pdf").read_bytes())
+        d = api("GET", "doc", q={"path": str(form)}, timeout=320)
+        check("formularul ANAF se desenează (nu «Please wait»)", d.get("xfaView") is True, d.get("error") or d.get("xfaView"))
 
         # completarea unui formular ANAF: motorul (xfa_live.js) e în pachet și salvează copia
         form = folder / "docs" / "d300.pdf"
@@ -195,7 +201,7 @@ def start_screen(folder: Path, exe: Path):
     PORT = "8792"
     state = folder / "state-start"
     state.mkdir(parents=True, exist_ok=True)
-    env = {**os.environ, "FX_STATE": str(state), "FX_PORT": PORT, "FX_TOKEN": "test", "FX_NO_COMPONENTS": "1", "FX_WINDOW_POS": "-3000,100"}
+    env = {**os.environ, "FX_STATE": str(state), "FX_PORT": PORT, "FX_TOKEN": "test", "FX_NO_COMPONENTS": "1", "FX_WINDOW_POS": "-3000,100", "__COMPAT_LAYER": "Installer"}
     env.pop("FX_TEST_PFX", None)
     print("== pornire fără PDF (prima folosire) ==")
     app = subprocess.Popen([str(exe)], env=env, cwd=str(exe.parent))
