@@ -153,8 +153,8 @@ async function openDoc(path, page) {
   q.delete('sig')
   history.replaceState(null, '', '?' + q)
   // o declarație ANAF se desenează în 10-30 de secunde la prima deschidere: fără mesaj, fereastra goală pare blocată
-  const wait = h('div', { class: 'opening', role: 'status' }, h('span', { class: 'spin' }), h('b', {}, 'Se deschide documentul…'),
-    h('span', {}, 'Declarațiile ANAF durează până la un minut, doar prima dată.'))
+  const wait = h('div', { class: 'opening', role: 'status' }, h('div', { class: 'opening-card' }, h('span', { class: 'spin' }), h('b', {}, 'Se deschide documentul…'),
+    h('span', {}, 'Declarațiile ANAF durează până la un minut, doar prima dată.')))
   const timer = setTimeout(() => document.body.append(wait), 500)
   try {
     S.doc = await api('doc', { path })

@@ -642,7 +642,9 @@ button.primary.big { height: 40px; padding: 0 22px; font-size: 14.5px; border-ra
 .anaf-sign { margin-top: 14px; }
 .anaf-sign .grp { padding-left: 0; }
 /* cât se deschide documentul (declarațiile ANAF: 10-30 s) */
-.opening { position: fixed; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; pointer-events: none; }
+.opening { position: fixed; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; padding: 16px; pointer-events: none; }
+.opening-card { display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: 380px; padding: 24px 28px; text-align: center; text-wrap: balance; background: #fff; color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+.opening-card > span:last-child { color: var(--muted); font-size: 13px; }
 .opening .spin { width: 28px; height: 28px; border: 3px solid currentColor; border-right-color: transparent; border-radius: 50%; opacity: .5; animation: opening-spin 1s linear infinite; }
 @keyframes opening-spin { to { transform: rotate(360deg) } }
 iframe.live { position: fixed; inset: 0; z-index: 60; width: 100%; height: 100%; border: 0; background: var(--panel); }
