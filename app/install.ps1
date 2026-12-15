@@ -4,13 +4,15 @@
 # Două feluri:
 #   portabil  install.ps1 stă lângă PDF Sign.exe (zip-ul din Releases): copiază folderul în Programs și îl înregistrează;
 #   din cod   install.ps1 stă în app\ din repo: compilează un PDF Sign.exe mic care pornește bin\desktop.py cu pythonw.
-param([switch]$Uninstall)
+# -Auto (actualizarea automată): nu închide aplicația; dacă omul a redeschis-o, renunță și rămâne versiunea veche.
+param([switch]$Uninstall, [switch]$Auto)
 $ErrorActionPreference = 'Stop'
 
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $root = Split-Path -Parent $here
 $portable = Test-Path -LiteralPath (Join-Path $here 'PDF Sign.exe')
 $dest = Join-Path $env:LOCALAPPDATA 'Programs\Fintaxy PDF Sign'
+if ($env:FX_INSTALL_DIR) { $dest = $env:FX_INSTALL_DIR }  # doar la teste: alt folder, fără registru și scurtături
 $exe = Join-Path $dest 'PDF Sign.exe'
 $ico = Join-Path $dest 'pdf-sign.ico'
 $links = @((Join-Path ([Environment]::GetFolderPath('Desktop')) 'PDF Sign.lnk'),
@@ -27,6 +29,38 @@ function Stop-App {
     # Aplicația portabilă e chiar serverul editorului: o oprim ca să putem scrie peste fișierele ei.
     Get-Process -Name 'PDF Sign' -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$dest\*" } | Stop-Process -Force
     Start-Sleep -Milliseconds 500
+}
+
+function Wait-App {
+    for ($i = 0; $i -lt 60; $i++) {
+        if (-not (Get-Process -Name 'PDF Sign' -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$dest\*" })) { return }
+        Start-Sleep -Milliseconds 500
+    }
+    throw 'PDF Sign e deschis; se instalează la următoarea închidere.'
+}
+
+function Move-Entry($from, $to) {
+    # Antivirusul poate ține o clipă fișierele abia copiate: câteva încercări.
+    for ($i = 0; ; $i++) {
+        try { [IO.Directory]::Move($from, $to); return } catch { if ($i -ge 11) { throw }; Start-Sleep -Milliseconds 500 }
+    }
+}
+
+function Switch-App($new, $old) {
+    # Versiunea veche e dată deoparte și cea nouă pusă în loc prin redenumire; la orice eroare, totul revine cum era.
+    # _internal e primul: cât rulează aplicația nu se poate muta, deci ne oprim înainte să fi schimbat ceva.
+    New-Item -ItemType Directory -Force $dest, $old | Out-Null
+    $out = @(); $in = @()
+    try {
+        $names = @(Get-ChildItem -LiteralPath $dest -Force | Sort-Object { $_.Name -ne '_internal' } | ForEach-Object { $_.Name })
+        foreach ($n in $names) { Move-Entry (Join-Path $dest $n) (Join-Path $old $n); $out += $n }
+        foreach ($n in @(Get-ChildItem -LiteralPath $new -Force | ForEach-Object { $_.Name })) { Move-Entry (Join-Path $new $n) (Join-Path $dest $n); $in += $n }
+    } catch {
+        $err = $_
+        foreach ($n in $in) { Move-Entry (Join-Path $dest $n) (Join-Path $new $n) }
+        foreach ($n in $out) { Move-Entry (Join-Path $old $n) (Join-Path $dest $n) }
+        throw $err
+    }
 }
 
 # Pe lângă PDF, aplicația deschide (prin PDF-ul lor de citit, bin/mdview.py) fișierele Markdown și documentele Word.
@@ -49,14 +83,20 @@ if ($Uninstall) {
 }
 
 if ($portable) {
-    Stop-App
     # Fișierele dintr-un zip descărcat au „Mark of the Web”: fără Unblock, Windows întreabă la fiecare pornire.
     Get-ChildItem -LiteralPath $here -Recurse -File | Unblock-File
     if ($here.TrimEnd('\') -ne $dest.TrimEnd('\')) {
-        if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Recurse -Force }
-        New-Item -ItemType Directory -Force $dest | Out-Null
-        Copy-Item -Path (Join-Path $here '*') -Destination $dest -Recurse -Force
+        # Întâi copia întreagă alături, abia apoi schimbul: o instalare întreruptă lasă aplicația veche.
+        $new = "$dest.nou"; $old = "$dest.vechi"
+        foreach ($d in $new, $old) { if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force } }
+        New-Item -ItemType Directory -Force $new | Out-Null
+        Copy-Item -Path (Join-Path $here '*') -Destination $new -Recurse -Force
+        if ($Auto) { Wait-App } else { Stop-App }
+        try { Switch-App $new $old }
+        finally { Remove-Item -LiteralPath $new -Recurse -Force -ErrorAction SilentlyContinue }
+        Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue
     }
+    if ($env:FX_INSTALL_DIR) { "Instalat (test): $exe"; exit 0 }
     $icon = "`"$exe`",0"
     $version = ''
     $vf = Join-Path $dest 'version.txt'

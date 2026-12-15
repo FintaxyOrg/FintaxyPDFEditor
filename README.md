@@ -112,7 +112,7 @@ Făcut după „Ask AI” din Fintaxy CRM, prin ACP (Agent Client Protocol), pe 
 
 ### Actualizare și dezinstalare
 
-- Actualizare: descarci **PDF-Sign-Setup.exe** nou și îl rulezi. Semnăturile și setările rămân.
+- Actualizare: de la 0.27 se face singură, la închiderea aplicației (butonul „Actualizează” o instalează imediat). De la o versiune mai veche, descarci **PDF-Sign-Setup.exe** o dată și îl rulezi. Semnăturile și setările rămân.
 - Dezinstalare: **Setări → Aplicații → PDF Sign (Fintaxy) → Dezinstalare**, sau **Dezinstalare.cmd** din zip.
 
 ## Pentru cine modifică aplicația

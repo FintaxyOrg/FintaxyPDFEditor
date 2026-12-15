@@ -2303,6 +2303,7 @@ function applyLang() {
   for (const el of document.querySelectorAll('[title]')) el.title = tr(el.title)
   $('#btnSave').textContent = tr($('#btnSave').textContent)
   $('#btnCert').textContent = tr($('#btnCert').textContent)
+  $('#btnUpdate').textContent = tr($('#btnUpdate').textContent)
   const b = $('#btnLang')
   b.textContent = lang() === 'en' ? 'RO' : 'EN'
   b.title = lang() === 'en' ? 'Treci pe română' : 'Switch to English'
@@ -2312,10 +2313,33 @@ $('#btnLang').addEventListener('click', async () => {
   location.reload()
 })
 
+// Versiunea nouă e deja descărcată: se instalează singură la închidere; butonul e pentru cine o vrea imediat.
+function showUpdate(version) {
+  const b = $('#btnUpdate')
+  b.hidden = !version
+  if (version) b.title = tr('Versiunea nouă se instalează singură la închidere. Click: acum.') + ` (${version})`
+}
+async function updateNow(id, force) {
+  if (!force && changed().length) {
+    return toast('Ai modificări nesalvate în PDF-ul ăsta.', { action: { label: 'Actualizează oricum', fn: () => updateNow(id, true) } })
+  }
+  try {
+    const r = await post('update/now', { id, path: S.doc?.path || PATH || '' })
+    if (r.others) return toast('Închide și celelalte ferestre PDF Sign. Apoi se actualizează.', { ms: 9000 })
+    S.items = [] // omul a ales deja: fără a doua întrebare la închidere
+    toast('Se actualizează. Se redeschide singur.', { ms: 60000 })
+    setTimeout(() => window.close(), 900)
+    setTimeout(() => toast('Închide fereastra ca să se instaleze.', { ms: 60000 }), 4000)
+  } catch (err) {
+    toast(err.message, { err: true })
+  }
+}
+
 // Aplicația separată se oprește când se închide ultima ei fereastră: fiecare fereastră dă semn de viață.
 function heartbeat() {
   const id = Math.random().toString(36).slice(2)
-  const ping = () => post('ping', { id }).catch(() => {})
+  const ping = () => post('ping', { id }).then(r => showUpdate(r.update)).catch(() => {})
+  $('#btnUpdate').addEventListener('click', () => updateNow(id))
   ping()
   setInterval(ping, 20000)
   addEventListener('pagehide', () => navigator.sendBeacon(url('bye', {}), JSON.stringify({ id })))
@@ -2329,6 +2353,10 @@ function heartbeat() {
   // Ghidul de la prima pornire (se poate sări; se redeschide din Ctrl+K → „Ghid de pornire”).
   if (TOKEN && !S.app.onboarded && Q.get('onboarding') !== '0') openOnboarding()
   if (S.app.standalone) { heartbeat(); applyAiName() }
+  if (S.app.updated) {
+    toast(`${tr('Actualizat la')} ${S.app.updated}`, { ms: 6000 })
+    post('update/seen', {}).catch(() => {})
+  }
   if (!TOKEN) {
     main.append(h('div', { class: 'empty' }, 'Lipsește fișierul. Deschide editorul din cardul PDF-ului din chat.'))
     return

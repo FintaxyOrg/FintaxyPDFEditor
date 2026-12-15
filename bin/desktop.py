@@ -321,6 +321,8 @@ def main(argv: list):
         except (OSError, ValueError):
             pass
         print(time.strftime("%Y-%m-%d %H:%M:%S ") + "stop")
+    import updater
+    updater.install_on_exit()
 
 
 if __name__ == "__main__":
