@@ -53,6 +53,9 @@ const ICONS = {
   copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
   back: '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
   refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  save: '<path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/>',
+  saveAs: '<path d="M13 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10.2a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V11"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/><path d="M7 21v-7a1 1 0 0 1 1-1h4"/><path d="M19.4 14.6a1.4 1.4 0 0 1 2 2L17 21l-2.7.7.7-2.7z"/>',
   printer: '<path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6"/><rect x="6" y="14" width="12" height="8" rx="1"/>',
 }
 function icon(name) {
@@ -391,6 +394,7 @@ function dirty() {
   const btn = $('#btnSave')
   btn.disabled = !n || S.doc?.signed
   btn.textContent = tr(n ? `Salvează (${n})` : 'Salvează')
+  $('#btnSaveMore').disabled = !S.doc  // „Salvează ca” merge și fără modificări: o copie a documentului
 }
 function select(it) {
   S.sel = it
@@ -970,6 +974,56 @@ async function save(rotate) {
     toast(err.message, { err: true, ms: 8000 })
   }
 }
+// „Salvează ca”: omul alege numele și folderul în fereastra Windows. Cu modificări, ele se scriu în fișierul ales;
+// fără, e o copie a documentului deschis. Originalul rămâne neatins și editorul trece pe fișierul nou.
+async function saveAs() {
+  if (!S.doc || S.saving) return
+  closeSaveMenu()
+  if (document.activeElement?.isContentEditable) document.activeElement.blur()
+  const btn = $('#btnSave')
+  S.saving = true
+  btn.disabled = $('#btnSaveMore').disabled = true
+  try {
+    const r = await post('saveas', { path: PATH, items: serialize() })
+    if (r.cancelled) return
+    await openDoc(r.out, S.cur)
+    toast(`Salvat: ${base(r.out)}`)
+  } catch (err) {
+    toast(err.message, { err: true, ms: 8000 })
+  } finally {
+    S.saving = false
+    dirty()
+  }
+}
+function closeSaveMenu() {
+  $('#saveSplit .savemenu')?.remove()
+  $('#btnSaveMore').setAttribute('aria-expanded', 'false')
+}
+function toggleSaveMenu() {
+  if ($('#saveSplit .savemenu')) return closeSaveMenu()
+  const row = (label, ic, keys, fn, off) => {
+    const b = h('button', { type: 'button', role: 'menuitem' }, icon(ic), h('span', {}, label), h('kbd', {}, keys))
+    b.disabled = !!off
+    b.addEventListener('click', () => { closeSaveMenu(); fn() })
+    return b
+  }
+  const menu = h('div', { class: 'savemenu', role: 'menu' },
+    row('Salvează', 'save', 'Ctrl+S', () => save(), $('#btnSave').disabled),
+    row('Salvează ca…', 'saveAs', 'Ctrl+Shift+S', () => saveAs()))
+  menu.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeSaveMenu(); $('#btnSaveMore').focus() }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      const on = [...menu.querySelectorAll('button:not(:disabled)')]
+      on[(on.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : on.length - 1)) % on.length]?.focus()
+    }
+  })
+  $('#saveSplit').append(menu)
+  $('#btnSaveMore').setAttribute('aria-expanded', 'true')
+  menu.querySelector('button:not(:disabled)')?.focus()
+}
+document.addEventListener('pointerdown', e => { if (!e.target.closest?.('#saveSplit')) closeSaveMenu() })
+
 // Rotirea se scrie imediat în fișier, împreună cu ce s-a pus deja pe pagini (în pagina de dinainte de rotire).
 function rotate(angle, all) {
   if (!S.doc) return
@@ -2032,6 +2086,7 @@ function paletteItems() {
     act('Semnează mai multe PDF-uri', openBulkSign, null, '', 'bloc bulk lot certificat'),
     act('Semnătură nouă în bibliotecă', openUpload, 'sig', '', 'adauga poza scan'),
     act('Salvează', () => save(), null, 'Ctrl+S'),
+    act('Salvează ca…', () => saveAs(), null, 'Ctrl+Shift+S', 'save as copie alt nume alt folder'),
     act('Printează', () => printDoc(), 'printer', 'Ctrl+P', 'print tipareste imprimanta'),
     act('Deschide alt PDF', () => openOther(), 'open', 'Ctrl+O'),
     act('Organizează paginile', openOrganize, 'pages', 'P', 'ordoneaza muta sterge pagini reordoneaza organize'),
@@ -2141,7 +2196,7 @@ function openPalette() {
 
 // ---------- tastatură, butoane, pornire ----------
 document.addEventListener('keydown', e => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); return }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); e.shiftKey ? saveAs() : save(); return }
   if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'p') { e.preventDefault(); printDoc(); return }
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); openPalette(); return }
   if ($('#palette')) return // tastele merg în căutare
@@ -2207,6 +2262,8 @@ $('#rotL').addEventListener('click', e => rotate(-90, e.shiftKey))
 $('#rotR').addEventListener('click', e => rotate(90, e.shiftKey))
 $('#zpct').addEventListener('click', () => setZoom(1))
 $('#btnSave').addEventListener('click', () => save())
+$('#btnSaveMore').append(icon('down'))
+$('#btnSaveMore').addEventListener('click', toggleSaveMenu)
 $('#btnCert').addEventListener('click', () => openCertSign())
 $('#btnPrint').append(icon('printer'))
 $('#btnPrint').addEventListener('click', () => printDoc())

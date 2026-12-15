@@ -32,6 +32,23 @@ button.icon.on { background: var(--accent-soft); color: var(--accent-ink); }
 button.primary { border: 0; background: var(--accent); color: #fff; font-weight: 600; height: 32px; padding: 0 14px; border-radius: 9px; }
 button.primary:hover { filter: brightness(1.06); }
 button.primary:disabled { background: #b9c9f5; cursor: default; filter: none; }
+/* Salvează + săgeata cu „Salvează ca”: un singur buton, împărțit */
+.split { display: inline-flex; position: relative; flex: none; }
+.split > #btnSave { border-radius: 9px 0 0 9px; padding-right: 12px; }
+.split > .more { width: 28px; padding: 0; border-radius: 0 9px 9px 0; border-left: 1px solid rgba(255, 255, 255, .38);
+  display: inline-flex; align-items: center; justify-content: center; }
+.split > .more svg.i { width: 15px; height: 15px; stroke-width: 2.4; transition: transform .12s; }
+.split > .more[aria-expanded=true] svg.i { transform: rotate(180deg); }
+.savemenu { position: absolute; right: 0; top: 38px; z-index: 60; width: max-content; min-width: 220px; padding: 5px; background: #fff; border-radius: 12px;
+  border: 1px solid var(--line); box-shadow: 0 14px 40px rgba(18, 28, 56, .18); }
+.savemenu button { display: flex; align-items: center; gap: 10px; width: 100%; height: 34px; padding: 0 10px; border: 0; border-radius: 8px;
+  background: transparent; color: var(--ink); font: inherit; text-align: left; }
+.savemenu button:hover:not(:disabled), .savemenu button:focus-visible { background: #f1f3f7; outline: none; }
+.savemenu button:disabled { color: #a9b0be; cursor: default; }
+.savemenu button svg.i { width: 16px; height: 16px; color: var(--muted); flex: none; }
+.savemenu button:disabled svg.i { color: #c3c8d2; }
+.savemenu button span { flex: 1; white-space: nowrap; }
+.savemenu button kbd { font: inherit; font-size: 12px; color: var(--muted); border: 0; background: none; padding: 0; box-shadow: none; white-space: nowrap; margin-left: 14px; }
 button.secondary { border: 1px solid var(--line); background: #fff; height: 32px; padding: 0 12px; border-radius: 9px; }
 button.secondary:hover { background: #f6f7fa; }
 .count { position: absolute; top: 2px; right: 0; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 99px;

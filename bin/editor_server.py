@@ -1109,6 +1109,28 @@ class Handler(http.server.BaseHTTPRequestHandler):
                        "page": int(items[0]["page"]) if items else int(rot["pages"][0]) if rot else 1}
                 event("saved", source=str(src), **{k: v for k, v in res.items() if k != "ok"})
                 return self.json(res)
+            if path == "/api/saveas":
+                import desktop
+                import shutil
+                src = Path(b["path"])
+                items = b.get("items") or []
+                if items and is_xfa_view(str(src)):
+                    return self.json({"ok": False, "error": XFA_LOCKED}, 400)
+                shown = md_source(str(src)) or src  # un .md sau un .docx deschis: numele propus e al lui
+                signed = any(it.get("type") == "sig" for it in items)
+                name = fx_sign.output_path(src, signed=signed).name if items else Path(shown).stem + ".pdf"
+                picked = desktop.pick_save(str(fx_sign.home_dir(src)), name)  # în afara LOCK: fereastra poate sta deschisă
+                if not picked:
+                    return self.json({"ok": True, "cancelled": True})
+                target = Path(picked)
+                with LOCK:
+                    if items:
+                        stamp(src, items, sig_indexes(items), target=target)
+                    elif target.resolve() != src.resolve():
+                        shutil.copyfile(src, target)
+                    _docs.pop(str(target).lower(), None)
+                event("saved", source=str(src), out=str(target), saveAs=True)
+                return self.json({"ok": True, "out": str(target)})
             if path == "/api/print":
                 return self.json(print_prepare(b["path"], b.get("items") or []))
             if path == "/api/organize":

@@ -75,6 +75,34 @@ def pick_pdf(initial: str = "") -> str:
     return p
 
 
+def pick_save(initial: str = "", name: str = "") -> str:
+    """Fereastra Windows „Salvează ca”: unde și cu ce nume se scrie PDF-ul. Întoarce "" dacă omul renunță."""
+    test = os.environ.get("FX_TEST_SAVEAS")  # testele dau calea prin mediu, fără fereastră
+    if test is not None:
+        return test
+    import tkinter as tk
+    from tkinter import filedialog
+    folder = initial if initial and os.path.isdir(initial) else settings().get("lastDir", "")
+    with _PICK:
+        root = tk.Tk()
+        root.withdraw()
+        root.attributes("-topmost", True)
+        try:
+            en = english()
+            p = filedialog.asksaveasfilename(parent=root, title="Save as" if en else "Salvează ca", initialdir=folder or None,
+                                             initialfile=name or None, defaultextension=".pdf",
+                                             filetypes=[("PDF documents" if en else "Documente PDF", "*.pdf")])
+        finally:
+            root.destroy()
+    if not p:
+        return ""
+    p = Path(p)
+    if p.suffix.lower() != ".pdf":
+        p = p.with_name(p.name + ".pdf")
+    save_settings(lastDir=str(p.parent))
+    return str(p)
+
+
 PICK_KINDS = {  # ce se poate alege la „Adaugă fișiere”: semnarea în bloc, unirea, imaginile, documentele Office
     "pdf": (("Documente PDF", "PDF documents"), "*.pdf"),
     "image": (("Imagini", "Images"), "*.jpg *.jpeg *.png *.bmp *.gif *.tif *.tiff *.webp"),
