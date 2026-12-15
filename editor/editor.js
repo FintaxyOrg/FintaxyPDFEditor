@@ -4,6 +4,7 @@
 import { FIELD_LABELS, GROUPS, TOOLS } from './tools.js'
 import { lang, setLang, tr } from './i18n.js'
 import { toolIconSvg } from './tool-icons.js'
+import { init as initAttach, makeRoom, refresh as refreshAttach } from './attach.js'
 import { init as initAssist, openChat, openDeps, openOnboarding } from './assist.js'
 
 const Q = new URLSearchParams(location.search)
@@ -178,6 +179,8 @@ async function openDoc(path, page) {
   S.fields = {}
   buildPages()
   renderDocBar()
+  refreshAttach()
+  signTags()
   layout()
   dirty()
   await loadComments()
@@ -1504,8 +1507,7 @@ function certPicker(form) {
     pin.textContent = c?.pinHint ? tr(c.pinHint) : ''
   }
   const draw = () => {
-    let last = ''
-    try { last = localStorage.getItem('fx-cert') || '' } catch { /* fără memorie, alegem primul */ }
+    const last = S.app?.cert || '' // pe server: adresa paginii (portul) e alta la fiecare pornire, deci memoria browserului se pierde
     const keep = sel.value || last
     sel.replaceChildren(...list.map(c => h('option', { value: c.thumb, disabled: c.expired }, c.label)))
     const usable = list.filter(c => !c.expired)
@@ -1535,7 +1537,7 @@ function certPicker(form) {
     }
   }
   reload.addEventListener('click', () => { tries = 0; load(true) })
-  sel.addEventListener('change', () => { showPin(); try { localStorage.setItem('fx-cert', sel.value) } catch { /* nu e esențial */ } })
+  sel.addEventListener('change', () => { showPin(); S.app = { ...S.app, cert: sel.value }; post('settings', { cert: sel.value }).catch(() => {}) })
   load()
   return () => sel.value
 }
@@ -1588,12 +1590,34 @@ function textInputs(form, ...names) {
   })
 }
 
-function openCertSign() {
+// Caseta de semnătură goală, ca în Adobe: chenar punctat și steguleț roșu; apăsată, deschide semnarea chiar pentru ea.
+function signTags() {
+  const d = S.doc
+  const free = d.xfaView ? (d.xfaSigfields || []).map(f => ({ ...f, at: { xfa: f.name } }))
+    : d.sigfields.filter(f => !f.signed && f.visible).map(f => ({ ...f, at: { field: f.name } }))
+  for (const f of free) {
+    const p = (f.view || f.rect) && S.pages[f.page - 1]
+    if (!p) continue
+    const [x0, y0, x1, y1] = f.view || f.rect
+    const pc = (v, of) => `${(v / of * 100).toFixed(3)}%`
+    const b = h('button', { class: 'sigtag', type: 'button', title: 'Semnează electronic aici', 'data-at': f.at.xfa || f.at.field, onclick: () => openCertSign(f.at),
+      style: { left: pc(x0, p.w), top: pc(y0, p.h), width: pc(x1 - x0, p.w), height: pc(y1 - y0, p.h) } }, h('span', {}, 'Semnează'))
+    b.addEventListener('pointerdown', e => e.stopPropagation())
+    p.el.append(b)
+  }
+}
+
+function openCertSign(at) {
   if (!S.doc) return toast('Deschide întâi un PDF.')
   closePop()
   const form = h('div', { class: 'form' })
   const d = openDrawer('Semnătură electronică', h('div', { class: 'db' }, form))
-  form.append(h('p', { class: 'desc' }, 'Semnătură digitală calificată cu un certificat din Windows: buletinul electronic, un token sau stick-ul din birou (FintaxySign). Windows îți cere PIN-ul.'))
+  d.querySelector('.dh h2').append(infoMark('Semnătură digitală calificată cu un certificat din Windows: buletinul electronic, un token sau stick-ul din birou (FintaxySign). Windows îți cere PIN-ul.'))
+  const target = at?.xfa ? `xfa:${at.xfa}` : typeof at?.field === 'string' ? `field:${at.field}` : '' // caseta apăsată pe pagină
+  if (S.doc.xfaFill && !S.doc.signed && !S.doc.attachments.some(a => /\.xml$/i.test(a.name))) {
+    form.append(h('div', { class: 'warn' }, 'Declarația nu e validată: nu are XML-ul atașat, deci ANAF nu o primește. ',
+      h('button', { class: 'linkbtn', type: 'button', onclick: () => { closeDrawer(); openLive(PATH) } }, 'Completează și validează')))
+  }
   if (changed().length) form.append(h('div', { class: 'warn' }, 'Ai modificări nesalvate. Semnătura se pune pe fișierul salvat: apasă întâi Salvează.'))
   if (S.doc.signed) form.append(h('div', { class: 'warn' }, 'PDF-ul are deja o semnătură; a ta se adaugă după ea, fără s-o strice.'))
   const thumb = certPicker(form)
@@ -1607,7 +1631,15 @@ function openCertSign() {
     ...(S.doc.xfaView ? [] : [['box', 'Aleg locul pe pagină (trag un dreptunghi)']]), ['none', 'Invizibilă (se vede în panoul de semnături)']]
   const where = h('select', {}, ...opts.map(([v, l]) => h('option', { value: v }, l)))
   const boxInfo = h('small', {})
-  form.append(h('label', { class: 'field' }, h('span', {}, 'Unde apare semnătura'), where, boxInfo))
+  // din caseta de pe pagină: rămân certificatul și butonul; restul stă închis
+  const more = target ? h('details', { class: 'more' }, h('summary', {}, 'Mai multe opțiuni')) : form
+  more.append(h('label', { class: 'field' }, h('span', {}, 'Unde apare semnătura'), where, boxInfo))
+  if (target) {
+    where.value = target
+    form.append(more)
+    S.signAt = [...document.querySelectorAll('.sigtag')].find(b => b.dataset.at === (at.xfa || at.field)) // caseta rămâne pe ecran după ce se așază panourile
+    S.signAt?.scrollIntoView({ block: 'center', inline: 'center' })
+  }
   let box = null
   const pick = () => {
     d.hidden = true
@@ -1627,7 +1659,7 @@ function openCertSign() {
     box = null
     boxInfo.replaceChildren()
   })
-  const [reason, location] = textInputs(form, ['Motiv (opțional)'], ['Locul (opțional)', 'ex. București'])
+  const [reason, location] = textInputs(more, ['Motiv (opțional)'], ['Locul (opțional)', 'ex. București'])
   const go = h('button', { class: 'primary' }, 'Semnează')
   const result = h('div')
   form.append(h('div', { class: 'buttons' }, go), result)
@@ -1647,7 +1679,9 @@ function openCertSign() {
       const res = r.results[0]
       if (!res?.ok) throw new Error(res?.error || 'Semnarea nu a reușit.')
       box?.el.remove()
+      const [x, y] = [main.scrollLeft, main.scrollTop]
       await openDoc(res.out, S.cur)
+      main.scrollTo(x, y) // semnătura pusă rămâne pe ecran
       result.replaceChildren(showResult({ kind: 'pdf', out: res.out }))
       toast(`Semnat electronic: ${base(res.out)}`)
       versionNote(res)
@@ -1850,7 +1884,7 @@ function openAnaf(preset) {
   })
 }
 
-// ---------- bara documentului: formulare XFA (ANAF), atașamente, câmp de semnătură gol ----------
+// ---------- bara documentului: formulare XFA (ANAF), câmp de semnătură gol ----------
 function renderDocBar() {
   $('#docbar')?.remove()
   const d = S.doc
@@ -1867,14 +1901,6 @@ function renderDocBar() {
       h('span', {}, 'se vede pagina din fișier. Deschide-l în Adobe Reader sau încearcă din nou.')))
   } else if (d.fields && !d.signed) {
     rows.push(h('div', { class: 'row' }, h('b', {}, `Formular cu ${d.fields} câmpuri`), h('span', {}, 'completează-le direct pe pagină, apoi Salvează.')))
-  }
-  for (const a of d.attachments) {
-    const act = how => post('attachment', { path: PATH, key: a.key, how }).catch(err => toast(err.message, { err: true }))
-    rows.push(h('div', { class: 'row' }, h('b', {}, 'Atașat:'), h('span', { class: 'att' }, a.name),
-      h('span', { class: 'meta' }, a.size ? `${Math.max(1, Math.round(a.size / 1024))} KB` : ''),
-      h('button', { class: 'secondary', onclick: () => act('open') }, 'Deschide'),
-      h('button', { class: 'secondary', onclick: () => act('folder') }, 'Arată în folder'),
-      /\.xml$/i.test(a.name) ? h('button', { class: 'secondary', title: 'Verifică XML-ul atașat cu validatorul ANAF', onclick: () => openAnaf(PATH) }, 'Validează') : null))
   }
   const empty = d.sigfields.filter(f => !f.signed && f.visible)
   if (empty.length) {
@@ -1900,7 +1926,7 @@ function openLive(path) {
     if (e.source !== frame.contentWindow || e.origin !== location.origin || !e.data?.fxLive) return
     removeEventListener('message', done)
     frame.remove()
-    if (e.data.fxLive === 'saved') openDoc(e.data.out).then(() => toast(`Salvat: ${base(e.data.out)}`)).catch(err => toast(err.message, { err: true }))
+    if (e.data.fxLive === 'saved') openDoc(e.data.out).then(() => { toast(`Salvat: ${base(e.data.out)}`); if (e.data.sign) openCertSign({ xfa: e.data.sign }) }).catch(err => toast(err.message, { err: true }))
   }
   addEventListener('message', done)
   document.body.append(frame)
@@ -2316,7 +2342,7 @@ function syncSide() {
   document.body.classList.toggle('side', !$('#drawer').hidden)
   layout()
 }
-new MutationObserver(syncSide).observe($('#drawer'), { attributes: true, attributeFilter: ['hidden'] })
+new MutationObserver(() => { makeRoom(!$('#drawer').hidden); syncSide(); S.signAt?.scrollIntoView({ block: 'center', inline: 'center' }); S.signAt = null }).observe($('#drawer'), { attributes: true, attributeFilter: ['hidden'] })
 addEventListener('resize', syncSide)
 addEventListener('beforeunload', e => { if (changed().length) { e.preventDefault(); e.returnValue = '' } })
 
@@ -2334,6 +2360,7 @@ orgBtn.addEventListener('click', () => openOrganize())
 const toolsBtn = document.querySelector('.rail [data-panel=tools]')
 toolsBtn.append(icon('grid'))
 toolsBtn.addEventListener('click', () => ($('#drawer').hidden || !toolsBtn.classList.contains('on') ? openTools() : closeDrawer()))
+initAttach({ h, $, icon, post, toast, openDoc, undo, changed, openAnaf, layout, S, path: () => PATH })
 $('#prev').append(icon('left'))
 $('#next').append(icon('right'))
 $('#zout').append(icon('minus'))
@@ -2390,6 +2417,8 @@ function applyLang() {
   setLang(S.app.lang)
   document.body.dataset.lang = lang()
   for (const el of document.querySelectorAll('[title]')) el.title = tr(el.title)
+  for (const el of document.querySelectorAll('#attach h2')) el.textContent = tr(el.textContent) // construit înainte să știm limba
+  for (const el of document.querySelectorAll('#attach input')) el.placeholder = tr(el.placeholder)
   $('#btnSave').textContent = tr($('#btnSave').textContent)
   $('#btnCert').textContent = tr($('#btnCert').textContent)
   $('#btnUpdate').textContent = tr($('#btnUpdate').textContent)

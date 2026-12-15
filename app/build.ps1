@@ -27,7 +27,7 @@ Run $py -m PyInstaller --noconfirm --clean --windowed --name 'PDF Sign' `
     --icon (Join-Path $here 'pdf-sign.ico') `
     --paths (Join-Path $root 'bin') `
     --add-data "$(Join-Path $root 'editor');editor" `
-    --hidden-import editor_server --hidden-import fx_sign --hidden-import signature_transparent --hidden-import certsign --hidden-import xfaview --hidden-import mdview `
+    --hidden-import editor_server --hidden-import attach --hidden-import fx_sign --hidden-import signature_transparent --hidden-import certsign --hidden-import xfaview --hidden-import mdview `
     --hidden-import localtools --hidden-import winenv --hidden-import deps --hidden-import acp_chat --hidden-import anaf --hidden-import updater `
     --hidden-import xfafill --hidden-import xfascript --hidden-import xfainit --hidden-import xfalive --hidden-import translate `
     --add-data "$(Join-Path $here 'tessdata');tessdata" `

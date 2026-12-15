@@ -75,8 +75,8 @@ def pick_pdf(initial: str = "") -> str:
     return p
 
 
-def pick_save(initial: str = "", name: str = "") -> str:
-    """Fereastra Windows „Salvează ca”: unde și cu ce nume se scrie PDF-ul. Întoarce "" dacă omul renunță."""
+def pick_save(initial: str = "", name: str = "", any_type: bool = False) -> str:
+    """Fereastra Windows „Salvează ca”: unde și cu ce nume se scrie PDF-ul (any_type: orice fișier, ex. un atașament). "" = omul renunță."""
     test = os.environ.get("FX_TEST_SAVEAS")  # testele dau calea prin mediu, fără fereastră
     if test is not None:
         return test
@@ -90,14 +90,15 @@ def pick_save(initial: str = "", name: str = "") -> str:
         try:
             en = english()
             p = filedialog.asksaveasfilename(parent=root, title="Save as" if en else "Salvează ca", initialdir=folder or None,
-                                             initialfile=name or None, defaultextension=".pdf",
-                                             filetypes=[("PDF documents" if en else "Documente PDF", "*.pdf")])
+                                             initialfile=name or None, defaultextension=Path(name).suffix if any_type else ".pdf",
+                                             filetypes=[("All files" if en else "Toate fișierele", "*.*") if any_type
+                                                        else ("PDF documents" if en else "Documente PDF", "*.pdf")])
         finally:
             root.destroy()
     if not p:
         return ""
     p = Path(p)
-    if p.suffix.lower() != ".pdf":
+    if not any_type and p.suffix.lower() != ".pdf":
         p = p.with_name(p.name + ".pdf")
     save_settings(lastDir=str(p.parent))
     return str(p)
@@ -109,12 +110,16 @@ PICK_KINDS = {  # ce se poate alege la „Adaugă fișiere”: semnarea în bloc
     "office": (("Word, Excel, PowerPoint", "Word, Excel, PowerPoint"), "*.doc *.docx *.rtf *.odt *.txt *.xls *.xlsx *.csv *.ods *.ppt *.pptx *.odp"),
     "any": (("Documente", "Documents"), "*.doc *.docx *.rtf *.odt *.txt *.xls *.xlsx *.csv *.ods *.ppt *.pptx *.odp *.odg *.vsd *.vsdx *.pub *.wpd *.html *.htm *.xml *.svg *.png *.jpg *.jpeg *.bmp *.tif *.tiff"),
     "web": (("HTML, Markdown", "HTML, Markdown"), "*.html *.htm *.md *.markdown *.txt"),
+    "all": (("Toate fișierele", "All files"), "*.*"),
     "anaf": (("Declarații (XML sau PDF)", "Tax returns (XML or PDF)"), "*.xml *.pdf"),
 }
 
 
 def pick_pdfs(initial: str = "", kind: str = "pdf") -> list:
     """Mai multe fișiere deodată (Ctrl/Shift + click): PDF-uri, imagini sau documente Office."""
+    test = os.environ.get("FX_TEST_PICK")  # testele dau căile prin mediu, fără fereastră
+    if test is not None:
+        return [p for p in test.split("|") if p]
     import tkinter as tk
     from tkinter import filedialog
     folder = initial if initial and os.path.isdir(initial) else settings().get("lastDir", "")

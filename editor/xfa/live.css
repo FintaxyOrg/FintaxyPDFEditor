@@ -32,6 +32,12 @@ button:disabled { opacity: .5; cursor: default; }
 .xfaLayer [data-fx-path][tabindex] .fxChoice::after { content: "▾"; position: absolute; right: 1px; top: 50%; transform: translateY(-50%); padding: 0 2px; color: #2f6bff; font-size: 9px; line-height: 1; }
 .editing { position: absolute; z-index: 5; box-sizing: border-box; margin: 0; padding: 0 2px; border: 2px solid #2f6bff; border-radius: 0; background: #fff; color: #000; outline: none; resize: none; }
 
+/* caseta de semnătură, ca în Adobe (mărimi în puncte ale paginii) */
+.xfaLayer .fxSign { position: relative; outline: .8px dashed #3c4456; background: rgba(47, 107, 255, .12) !important; overflow: visible; }
+.xfaLayer [data-fx-path]:hover > .fxSign, .xfaLayer [data-fx-path]:hover .fxSign, .xfaLayer [data-fx-path]:focus-visible .fxSign { background: rgba(47, 107, 255, .26) !important; outline: 1.3px solid #2f6bff; }
+.fxTag { position: absolute; left: 0; top: 0; height: 10.5px; padding: 0 8px 0 3.5px; background: #e5484d; color: #fff; font: 700 7px/10.5px "Segoe UI", sans-serif; white-space: nowrap; pointer-events: none;
+  clip-path: polygon(0 0, calc(100% - 5px) 0, 100% 50%, calc(100% - 5px) 100%, 0 100%); }
+
 dialog { max-width: 480px; padding: 18px 20px; border: 0; border-radius: 12px; box-shadow: 0 12px 40px rgba(18, 28, 56, .35); color: inherit; font: inherit; }
 dialog::backdrop { background: rgba(18, 28, 56, .35); }
 dialog h3 { margin: 0 0 8px; font-size: 15px; }
