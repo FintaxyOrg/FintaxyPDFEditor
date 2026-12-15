@@ -1,0 +1,19 @@
+/* Formularul XFA ca în Adobe: la previzualizare și tipar (xfa.html) și la completare (live.html). */
+/* Ca în Adobe: câmpurile obligatorii au contur roșu și când nu sunt <input> (căsuțele CIF, bifele, grupurile). */
+/* Un singur chenar roșu, de 2pt, ca la Adobe: acoperă doar linia de 0,5pt a câmpului (la Nume/Prenume/Funcție e gri
+   în șablon) și se întinde spre exterior, ca să nu treacă peste text. */
+body:not(.fxPrint) .xfaLayer *:required, body:not(.fxPrint) .xfaLayer .fxRequired { outline: 2px solid rgb(243, 80, 89); outline-offset: -0.5px; }
+/* nuanțele din Adobe: roșu-corai la câmpuri, roșu pur la cadrul unui grup de bife obligatoriu */
+body:not(.fxPrint) .xfaLayer .xfaExclgroup.fxRequired { outline-color: red; }
+/* Fundalul câmpurilor completabile, ca pe ecranul Adobe (culoarea lui de evidențiere); cele doar-citire (Nr. crt,
+   totaluri, sume calculate) și caseta de semnătură rămân albe, ca acolo. */
+body:not(.fxPrint) .xfaLayer .xfaField:not(.xfaReadOnly):not(.xfaDisabled):not(.xfaNonInteractive)
+  :is(.xfaTextfield, .xfaSelect, .fxCheck):not(.fxSignature) {
+  background-color: rgb(222, 229, 255) !important; -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+.xfaLayer .fxCheck, .xfaLayer .fxComb { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+/* Textul de lângă o bifă are lățimea rezervată în șablon (pdf.js îl lăsa să crească peste căsuță și butoane). */
+.xfaLayer .xfaCaptionForCheckButton[style*="width"] { flex: 0 0 auto; }
+/* Varianta de tipar (xfa.html?print=1), ca la tipărirea din Adobe: fără ce are relevant="-print" (butoane, texte de
+   ajutor), fără fundalul și conturul de pe ecran. Ascunse, nu scoase: așezarea paginilor rămâne aceeași. */
+body.fxPrint .xfaLayer .fxNoPrint { visibility: hidden !important; }

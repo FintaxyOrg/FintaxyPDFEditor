@@ -629,7 +629,7 @@ function readEditBox(it) {
   it.text = texts.join('')
 }
 // Formular XFA dinamic (ANAF): paginile vin dintr-un PDF de vizualizare, deci aici e doar-citire.
-const XFA_LOCKED = 'Formularul inteligent (XFA) nu se poate modifica aici: îl citești, îl printezi și îl semnezi electronic.'
+const XFA_LOCKED = 'Formularul inteligent (XFA) se scrie cu „Completează”. Aici îl citești, îl printezi și îl semnezi electronic.'
 function startEdit(p, r) {
   if (S.doc.xfaView) return toast(XFA_LOCKED, { err: true })
   if (S.doc.signed) return toast('PDF-ul are semnătură digitală; nu-l modific.', { err: true })
@@ -1802,7 +1802,8 @@ function renderDocBar() {
   const rows = []
   if (d.xfa) {
     rows.push(h('div', { class: 'row' }, h('b', {}, 'Formular inteligent (XFA)'),
-      h('span', {}, 'ca declarațiile ANAF. Îl poți citi și semna electronic aici; datele se completează în programul ANAF sau în Adobe Reader.'),
+      h('span', {}, d.xfaView && !d.signed ? 'declarație ANAF' : 'ca declarațiile ANAF. Îl poți citi și semna electronic aici; datele se completează în programul ANAF sau în Adobe Reader.'),
+      d.xfaView && !d.signed ? h('button', { class: 'primary', title: 'Scrii în câmpuri și apeși butoanele formularului (VALIDARE, +, −), ca în Adobe', onclick: () => openLive(PATH) }, 'Completează') : null,
       d.adobe ? h('button', { class: 'secondary', onclick: () => post('open', { path: PATH, how: 'adobe' }).catch(err => toast(err.message, { err: true })) }, 'Deschide în Adobe') : null))
     if (d.xfaPrepare) rows.push(h('div', { class: 'row' }, h('b', {}, 'Formular nevalidat'),
       h('span', {}, 'fără XML-ul declarației (așa îl dă programul de contabilitate). Îl validezi aici, ca în Adobe: XML-ul, validatorul ANAF, apoi formularul validat de semnat.'),
@@ -1826,6 +1827,20 @@ function renderDocBar() {
       h('button', { class: 'primary', onclick: openCertSign }, 'Semnează electronic')))
   }
   if (rows.length) main.prepend(h('div', { class: 'docbar', id: 'docbar' }, ...rows))
+}
+
+// Completarea formularului ANAF, ca în Adobe (editor/xfa/live.js), peste tot editorul; la salvare deschide copia făcută.
+function openLive(path) {
+  const frame = h('iframe', { class: 'live', title: 'Completează formularul', src: '/editor/xfa/live.html?' + new URLSearchParams({ t: TOKEN, path, lang: lang() }) })
+  const done = e => {
+    if (e.source !== frame.contentWindow || e.origin !== location.origin || !e.data?.fxLive) return
+    removeEventListener('message', done)
+    frame.remove()
+    if (e.data.fxLive === 'saved') openDoc(e.data.out).then(() => toast(`Salvat: ${base(e.data.out)}`)).catch(err => toast(err.message, { err: true }))
+  }
+  addEventListener('message', done)
+  document.body.append(frame)
+  frame.addEventListener('load', () => frame.contentWindow.focus())
 }
 
 function showResult(r) {

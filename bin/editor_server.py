@@ -975,7 +975,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if path.startswith("/editor/"):
                 f = (EDITOR_DIR / path[len("/editor/"):]).resolve()
                 if EDITOR_DIR.resolve() in f.parents and f.is_file():
-                    ctype = mimetypes.guess_type(str(f))[0] or "application/octet-stream"
+                    ctype = "text/javascript" if f.suffix == ".mjs" else mimetypes.guess_type(str(f))[0] or "application/octet-stream"
                     if ctype.startswith("text/") or ctype.endswith("javascript"):
                         ctype += "; charset=utf-8"
                     return self.send(200, ctype, f.read_bytes())
@@ -988,6 +988,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     # Fișier Markdown sau Word: editorul primește PDF-ul lui de citit (și calea acestuia, cu care lucrează mai departe)
                     return self.json(doc_info(str(mdview.preview(q["path"]))))
                 return self.json(doc_info(q["path"]))
+            if path == "/api/xfa/doc.pdf":       # formularul deschis la completat, cu datele și starea de acum
+                import xfalive
+                return self.send(200, "application/pdf", xfalive.get(q.get("id")).drawing())
+            if path == "/api/xfa/fonts.json":
+                import xfaview
+                return self.json([dict(zip(("file", "family", "weight", "style"), (n, *xfaview.FONT_FILES[n]))) for n in xfaview.adobe_fonts()])
+            if path == "/api/xfa/font":
+                import xfaview
+                f = xfaview.adobe_fonts().get(q.get("f") or "")
+                return self.send(200, "font/otf", f.read_bytes(), cache=True) if f else self.send(404, "text/plain", b"")
             if path == "/api/page":
                 return self.send(200, "image/png", page_png(q["path"], int(q["n"]), int(q.get("w", 1600))), cache=True)
             if path == "/api/printpage":
@@ -1097,6 +1107,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return None
         try:
             b = self.body()
+            if path == "/api/xfa":               # completarea formularelor ANAF (bin/xfalive.py)
+                import xfalive
+                try:
+                    res = xfalive.request(b)
+                except xfalive.LiveError as err:
+                    return self.json({"ok": False, "error": str(err)}, 400)
+                if res.get("out"):
+                    with LOCK:
+                        _docs.pop(res["out"].lower(), None)
+                    event("saved", source=str(xfalive.get(b.get("id")).path), out=res["out"])
+                return self.json(res)
             if path == "/api/save":
                 with LOCK:
                     src = Path(b["path"])
@@ -1504,6 +1525,8 @@ def run(srv):
                 sys.modules["acp_chat"].shutdown()
         except Exception:
             pass
+        if "xfalive" in sys.modules:      # formularele deschise la completat: oprim motorul fiecăruia
+            sys.modules["xfalive"].close_all()
 
 
 def serve(lib: str):
