@@ -82,6 +82,19 @@ def values(form):
     return {k: f[1] for k, f in form.fields.items()}
 
 
+def creante():
+    print("== D100: creanța scrisă în formatul vechi ==")
+    tpl = b'<script>v1=v1.substr(5,3); /* "001.(604)--x":0, */ "006.(604)--Impozit":0, "021.(7011)--Constructii":0</script>'
+
+    def label(text, template=tpl):
+        d = {"n": "form1", "t": "", "c": [{"n": "COD_IMP", "t": text, "c": []}]}
+        return xfalive.new_labels(d, template)["c"][0]["t"]
+    check("numărul din nomenclator e pus în față, textul rămâne", label("604--Imp. dividende") == "006.(604)--Imp. dividende", label("604--Imp. dividende"))
+    check("codurile de 4 cifre", label("7011--C") == "021.(7011)--C", label("7011--C"))
+    check("formatul nou și codurile necunoscute rămân cum sunt", label("006.(604)--X") == "006.(604)--X" and label("999--X") == "999--X")
+    check("formularele vechi nu se schimbă", label("604--X", b"v1.substr(0,3)") == "604--X")
+
+
 def izolare():
     """Un PDF făcut cu rea intenție iese din modulul vm al lui Node: procesul nu trebuie să poată scrie, citi sau porni nimic."""
     print("\n== scripturile din PDF nu ajung la calculator ==")
@@ -235,6 +248,7 @@ def main():
     check("se cere doar nomenclatorul ANAF, nimic altceva", xfalive.nomenclator("https://example.com/x") == "" and xfalive.nomenclator("file:///c:/x") == "")
     xfalive.nomenclator = lambda url: '[{"denumire":"CLUJ","cod":"12","afp":[]},{"denumire":"IASI","cod":"22","afp":[]}]'
     try:
+        creante()
         izolare()
         d700()
         signed()

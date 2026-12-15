@@ -647,9 +647,7 @@ def _edge_pdf(source: str, target: Path, timeout: int = 180):
     work.mkdir(parents=True, exist_ok=True)
     out = work / f"page-{os.getpid()}-{len(os.listdir(work))}.pdf"
     out.unlink(missing_ok=True)
-    subprocess.run([fx_sign.browser(), "--headless=new", "--disable-gpu", f"--user-data-dir={work / 'profile'}",
-                    "--no-pdf-header-footer", "--virtual-time-budget=10000", f"--print-to-pdf={out}", source],
-                   capture_output=True, timeout=timeout, creationflags=NO_WINDOW, stdin=subprocess.DEVNULL)
+    fx_sign.print_page(source, out, work / "profile", timeout, "--virtual-time-budget=10000")
     if not out.exists() or out.stat().st_size < 200:
         raise RuntimeError("Edge nu a putut tipări pagina.")
     os.replace(out, target)

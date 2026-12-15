@@ -63,6 +63,26 @@ def _data(e: ET.Element) -> dict:
     return d
 
 
+def new_labels(data: dict, template: bytes) -> dict:
+    """D100 / D710: formularul din 11.2026 ține creanța ca „006.(604)--Impozit…” și îi citește codul de pe pozițiile 5-7.
+    Programele de contabilitate scriu încă „604--Impozit…”, iar formularul scoate de acolo un număr de evidență stricat
+    („10Imp…NaN”). Punem în față numărul din nomenclatorul formularului; codul și textul rămân cele din fișier."""
+    if b".substr(5,3)" not in template:
+        return data
+    known: dict = {}
+    for head, code in re.findall(r'"(\d{3}\.)\((\d{3,4})\)--', re.sub(r"/\*.*?\*/", "", template.decode("utf-8", "replace"), flags=re.S).replace("&quot;", '"')):
+        known.setdefault(code, head)
+
+    def walk(d):
+        m = re.match(r"(\d{3,4})--", d["t"]) if d["n"] == "COD_IMP" else None
+        if m and m[1] in known:
+            d["t"] = f"{known[m[1]]}({m[1]}){d['t'][len(m[1]):]}"
+        for c in d["c"]:
+            walk(c)
+    walk(data)
+    return data
+
+
 def form_data(datasets: bytes, name: str) -> dict:
     """Datele formularului (elementul cu numele subformului principal: form1, la D112 frmMAIN)."""
     root = ET.fromstring(datasets) if datasets.strip() else None
@@ -116,7 +136,7 @@ class Live:
         self.question = None
         self.proc = subprocess.Popen(**xfascript.sandboxed(ENGINE, "--stack-size=4000"), stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        self.first = self.send({"op": "open", "tree": tree, "data": form_data(self.datasets, self.name), "auto": auto,
+        self.first = self.send({"op": "open", "tree": tree, "data": new_labels(form_data(self.datasets, self.name), self.template), "auto": auto,
                                 "attachments": attachments or [], "want": ["view"]})
 
     def send(self, req: dict) -> dict:

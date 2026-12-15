@@ -562,6 +562,20 @@ def browser() -> str:
     raise SystemExit("Nu găsesc Edge sau Chrome.")
 
 
+# Windows pune __COMPAT_LAYER aplicațiilor pornite din Explorer sau dintr-un instalator. Edge îl moștenește și se
+# repornește singur, iar procesul pornit de noi se termină imediat, fără să fi desenat nimic („Please wait…”).
+os.environ.pop("__COMPAT_LAYER", None)
+
+
+def print_page(url: str, out, profile, timeout: int, *flags: str):
+    """Pagina `url` tipărită în PDF-ul `out` de Edge, fără fereastră. Fără capture_output: procesele ajutătoare ale
+    Edge țin conducta deschisă și după ce PDF-ul e gata."""
+    subprocess.run([browser(), "--headless=new", "--disable-gpu", f"--user-data-dir={profile}", "--no-first-run",
+                    "--edge-skip-compat-layer-relaunch", "--no-pdf-header-footer", *flags, f"--print-to-pdf={out}", url],
+                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout,
+                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+
 def window(url: str):
     profile = STATE / "browser"
     profile.mkdir(parents=True, exist_ok=True)

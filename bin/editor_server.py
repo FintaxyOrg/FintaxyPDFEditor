@@ -690,9 +690,7 @@ def workaround(endpoint: str, fields: dict, files: list, src: Path):
         work.mkdir(parents=True, exist_ok=True)
         out = work / "page.pdf"
         out.unlink(missing_ok=True)
-        subprocess.run([fx_sign.browser(), "--headless=new", "--disable-gpu", f"--user-data-dir={work / 'profile'}",
-                        "--no-pdf-header-footer", "--virtual-time-budget=10000", f"--print-to-pdf={out}", url],
-                       capture_output=True, timeout=180, creationflags=quiet)
+        fx_sign.print_page(url, out, work / "profile", 180, "--virtual-time-budget=10000")
         if not out.exists():
             raise RuntimeError("Edge nu a putut tipări pagina.")
         host = re.sub(r"[^\w.-]+", "_", urllib.parse.urlparse(url).netloc) or "pagina"

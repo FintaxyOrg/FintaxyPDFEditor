@@ -15,6 +15,7 @@ folder = Path(args[0]).resolve() if args and not args[0].lower().endswith(".pdf"
 extra = [Path(a) for a in args if a.lower().endswith(".pdf")]
 os.environ["FX_STATE"] = str(folder / "state")
 os.environ["FX_NO_COMPONENTS"] = "1"
+os.environ["__COMPAT_LAYER"] = "DetectorsAppHealth"  # ca la pornirea din Explorer: Edge nu are voie să-l primească
 sys.path.insert(0, str(ROOT / "bin"))
 sys.path.insert(0, str(ROOT / "tests"))
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
