@@ -1284,6 +1284,60 @@ function openLocalTool(t) {
     }
   })
 }
+// ---------- traducerea (bin/translate.py) ----------
+// Claude traduce textul, aplicația îl scrie la loc pe o copie. Durează, deci aici se vede cât a făcut și se poate opri.
+const LANGS = [['en', 'Engleză'], ['ro', 'Română'], ['ru', 'Rusă'], ['uk', 'Ucraineană'], ['fr', 'Franceză'], ['de', 'Germană'], ['it', 'Italiană'],
+  ['es', 'Spaniolă'], ['hu', 'Maghiară'], ['tr', 'Turcă'], ['pl', 'Poloneză'], ['bg', 'Bulgară']]
+const TR_STEPS = { read: 'Citesc textul…', ocr: 'Citesc paginile scanate…', translate: 'Traduc…', write: 'Scriu pagina tradusă…' }
+function openTranslate(t) {
+  const form = h('div', { class: 'form' })
+  const d = openDrawer(t.label, h('div', { class: 'db' }, form))
+  const about = h('span', { class: 'infomark', tabindex: 0, 'data-tip': tr('Textul documentului ajunge la Claude, pe contul tău. Originalul rămâne neatins. Verifică traducerea înainte să o folosești oficial.') }, 'i')
+  d.querySelector('.dh h2').append(' ', about)
+  d.querySelector('.dh').prepend(h('button', { class: 'icon', title: 'Înapoi la unelte', onclick: () => openTools() }, icon('back')))
+  if (changed().length) form.append(h('div', { class: 'warn' }, 'Ai modificări nesalvate. Unealta lucrează pe fișierul salvat; apasă întâi Salvează dacă vrei să le includă.'))
+  const last = localStorage.getItem('fx-translate') || 'en'
+  const read = localField(form, { type: 'select', label: 'Traduc în', def: last, options: LANGS })
+  const pages = localField(form, { type: 'pages', label: 'Paginile' })
+  const both = localField(form, { type: 'check', label: 'Pune și pagina originală, înaintea celei traduse' })
+  const go = h('button', { class: 'primary', type: 'button' }, 'Tradu')
+  const stop = h('button', { class: 'secondary', type: 'button', hidden: true }, 'Oprește')
+  const result = h('div', { role: 'status' })
+  form.append(h('div', { class: 'buttons' }, go, stop), result)
+  const path = PATH
+  let id = ''
+  stop.addEventListener('click', () => { stop.disabled = true; post('translate/cancel', { id }).catch(() => {}) })
+  go.addEventListener('click', async () => {
+    localStorage.setItem('fx-translate', read())
+    go.disabled = true
+    const line = h('span', {}, TR_STEPS.read)
+    result.replaceChildren(h('div', { class: 'result' }, h('span', { class: 'spin' }), line))
+    try {
+      let r = await post('translate', { path, lang: read(), pages: pages(), both: both() })
+      id = r.id
+      stop.disabled = false
+      stop.hidden = r.state !== 'running'
+      while (r.state === 'running') {
+        await new Promise(ok => setTimeout(ok, 700))
+        r = await api('translate/status', { id })
+        line.textContent = tr(TR_STEPS[r.step]) + (r.step === 'translate' && r.total > 1 ? ` ${r.done}/${r.total}` : '')
+      }
+      if (r.state === 'done') {
+        result.replaceChildren(showResult(r.result))
+        if (!form.isConnected) toast(`Traducerea e gata: ${base(r.result.out)}`)
+      } else if (r.state === 'cancelled') result.replaceChildren(h('div', { class: 'result' }, 'Oprit. Nu am scris nimic.'))
+      else {
+        result.replaceChildren(h('div', { class: 'result err' }, r.error,
+          r.setup ? h('div', { class: 'rb' }, h('button', { class: 'secondary', type: 'button', onclick: () => openChat() }, 'Conectează Claude')) : null))
+      }
+    } catch (err) {
+      result.replaceChildren(h('div', { class: 'result err' }, err.message))
+    } finally {
+      go.disabled = false
+      stop.hidden = true
+    }
+  })
+}
 // Uneltele care au rămas doar în Stirling: fără el, un mesaj cu ce e de instalat în loc de o eroare.
 const needsStirling = t => !t.local && !t.custom && !t.native && t.endpoint && !S.app.stirling
 const refreshStirling = async () => { if (!S.app.stirling) { try { S.app.stirling = (await api('info')).stirling } catch { /* rămâne cum era */ } } }
@@ -1293,6 +1347,7 @@ async function openToolForm(t) {
   if (t.custom === 'bulksign') return openBulkSign()
   if (t.custom === 'organize') return openOrganize()
   if (t.custom === 'anaf') return openAnaf()
+  if (t.custom === 'translate') return openTranslate(t)
   if (t.local) return openLocalTool(t)
   await refreshStirling()
   const body = h('div', { class: 'db' })

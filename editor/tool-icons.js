@@ -79,13 +79,14 @@ const P = {
   imagePlus: '<path d="M16 5h6"/><path d="M19 2v6"/><path d="M21 11.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7.5"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/><circle cx="9" cy="9" r="2"/>',
   unfold: '<path d="M12 22v-6"/><path d="M12 8V2"/><path d="M4 12H2"/><path d="M10 12H8"/><path d="M16 12h-2"/><path d="M22 12h-2"/><path d="m15 19-3 3-3-3"/><path d="m15 5-3-3-3 3"/>',
   briefcase: '<path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/><rect width="20" height="14" x="2" y="6" rx="2"/>',
+  languages: '<path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/>',
   convert: '<path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/>',
   filter: '<path d="M22 3H2l8 9.46V19l4 2v-8.54z"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
 }
 
 const BY_ID = {
-  edit: 'filePen', organize: 'grid2', merge: 'files', compress: 'shrink', ocr: 'scanText', autoredact: 'eyeOff', replace: 'replace',
+  edit: 'filePen', translate: 'languages', organize: 'grid2', merge: 'files', compress: 'shrink', ocr: 'scanText', autoredact: 'eyeOff', replace: 'replace',
   signature: 'signature', certsign: 'award', bulksign: 'files', anaf: 'clipboardCheck', timestamp: 'clock', removesign: 'fileX', validatesign: 'shieldCheck',
   password: 'lock', permissions: 'key', unpassword: 'lockOpen', watermark: 'droplet', stamp: 'stamp', sanitize: 'sparkles',
   flatten: 'layers', unlockforms: 'formInput', redactareas: 'eraser',
