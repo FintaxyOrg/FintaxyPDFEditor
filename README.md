@@ -132,7 +132,7 @@ Făcut după „Ask AI” din Fintaxy CRM, prin ACP (Agent Client Protocol), pe 
 | `tools/patch_pdfjs_xfa.py` | face `editor/xfa` din pdfjs-dist 4.10.38, cu corecturile pentru formularele ANAF (coloane de tabel cu lățime 0, numere după limbă, căsuțe comb, bife, semnătură, sigla BMP, marginile câmpurilor); fiecare corectură e comentată acolo |
 | `tests/` | testele aplicației (vezi mai jos) |
 | `hooks/`, `types/`, `.claude-plugin/` | mod-ul pentru Claude Code (cardul de sub PDF-uri din chat); nu e necesar pentru aplicație. `.claude-plugin/marketplace.json` face din repo un marketplace |
-| `.github/workflows/release.yml` | construiește zip-ul și îl pune la Releases la fiecare tag `v*` |
+| `.github/workflows/release.yml` | build de probă, pornit doar de mână din Actions; nu publică nimic |
 
 ### Rulare din cod
 
@@ -185,14 +185,9 @@ Sau din terminal: `claude plugin marketplace add FintaxyOrg/FintaxyPDFEditor`, a
 
 1. Faci modificările și le testezi din cod.
 2. Crești `version` în `.claude-plugin/plugin.json`.
-3. Commit, apoi tag și push:
-
-```powershell
-git tag v0.12.1
-git push origin master --tags
-```
-
-Build local: `powershell -ExecutionPolicy Bypass -File app\build.ps1` → `dist\PDF-Sign-win64.zip` și `dist\PDF-Sign-Setup.exe` (~5 minute), apoi `gh release create vX.Y.Z dist\PDF-Sign-Setup.exe dist\PDF-Sign-win64.zip`. (GitHub Actions dă `startup_failure` din noiembrie 2026; până e reparat, release-ul se face local.)
+3. Build local (~5 minute): `powershell -ExecutionPolicy Bypass -File app\build.ps1` → `dist\PDF-Sign-win64.zip` și `dist\PDF-Sign-Setup.exe`.
+4. Testezi kitul, inclusiv actualizarea: `tests/test_packaged.py` și `tests/test_update.py --kit`.
+5. După ce codul e în `master`, publici: `gh release create vX.Y.Z dist\PDF-Sign-Setup.exe dist\PDF-Sign-win64.zip`. Comanda face și tag-ul, iar aplicațiile instalate se actualizează singure din această lansare.
 
 ## Licență
 
