@@ -32,6 +32,7 @@ from pathlib import Path
 
 import fitz
 
+import attach
 import fx_sign
 from fx_sign import MM, STATE, label_of, library, out, stamp, undo_file
 
@@ -145,10 +146,18 @@ def xfa_prepare(path: str) -> str:
     return xfaprep.kind(path)
 
 
-def xfa_sigfields(doc) -> list:
+def xfa_sigfields(doc, path: str = "") -> list:
+    """Casetele de semnătură nesemnate ale formularului, cu locul lor pe pagina desenată (pagina de la 1, origine sus-stânga)."""
     import xfasign
+    import xfaview
     signed = {f["name"] for f in fx_sign.signature_fields(doc) if f["signed"]}
-    return [f for f in xfasign.fields(doc) if f["name"] not in signed]
+    boxes = xfaview.signature_boxes(path) if path else []
+    out = []
+    for i, f in enumerate(xfasign.fields(doc)):
+        if f["name"] not in signed:
+            b = boxes[i] if i < len(boxes) else None
+            out.append({**f, **({"page": b["page"] + 1, "view": [b["x0"], b["y0"], b["x1"], b["y1"]]} if b else {})})
+    return out
 
 
 def md_source(path: str):
@@ -178,49 +187,23 @@ def doc_info(path: str) -> dict:
             "xfaFill": bool(xfa) and xfa_can_fill(path),
             "sigfields": fx_sign.signature_fields(doc),
             # Formular XFA dinamic: casetele de semnătură din formular (semnătura vizibilă, ca în Acrobat), nesemnate.
-            "xfaSigfields": xfa_sigfields(doc) if view is not doc else [],
+            "xfaSigfields": xfa_sigfields(doc, path) if view is not doc else [],
             # D300 inteligent nevalidat, fără XML (scos din SAGA Web): se poate valida aici, ca în Adobe
             "xfaPrepare": xfa_prepare(path) if view is not doc else "",
             # Formularele XFA (ANAF) se completează în programul lor: Adobe citește datele din XFA, nu din câmpuri.
             "xfa": xfa, "adobe": bool(xfa and has_adobe()), "fields": 0 if xfa else sum(1 for p in doc for w in p.widgets()
                                                     if w.field_type in fx_sign.FIELD_KINDS and not w.field_flags & 1),
-            "attachments": attachments(doc),
+            "attachments": attach.items(doc),
         }
-
-
-def attachments(doc) -> list:
-    """Fișierele atașate PDF-ului (ex. XML-ul declarației ANAF): la nivelul documentului și pe pagini."""
-    items = []
-    for i, name in enumerate(doc.embfile_names()):
-        info = doc.embfile_info(name)
-        items.append({"key": f"e{i}", "name": info.get("filename") or name, "size": info.get("size") or info.get("length") or 0})
-    for page in doc:
-        for a in page.annots(types=[fitz.PDF_ANNOT_FILE_ATTACHMENT]):
-            info = a.file_info
-            items.append({"key": f"a{a.xref}", "name": info.get("filename") or f"atasament-{a.xref}", "size": info.get("size") or 0,
-                          "page": page.number + 1})
-    return items
 
 
 def save_attachment(path: str, key: str) -> str:
     """Scoate atașamentul lângă PDF, în „<nume> - atasamente”, și dă calea lui."""
     with LOCK:
-        doc = open_doc(path)
-        if key.startswith("e"):
-            name = doc.embfile_names()[int(key[1:])]
-            fname = doc.embfile_info(name).get("filename") or name
-            data = doc.embfile_get(name)
-        else:  # atașament pus pe o pagină (adnotare)
-            data, fname = None, ""
-            for page in doc:
-                for a in page.annots(types=[fitz.PDF_ANNOT_FILE_ATTACHMENT]):
-                    if f"a{a.xref}" == key:
-                        data, fname = a.get_file(), a.file_info.get("filename") or f"atasament-{a.xref}"
-            if data is None:
-                raise RuntimeError("Nu găsesc atașamentul.")
-    folder = Path(path).parent / f"{Path(path).stem} - atasamente"
+        fname, data = attach.read(open_doc(path), key)
+    shown = md_source(path) or Path(path)
+    folder = Path(shown).parent / f"{Path(shown).stem} - atasamente"
     folder.mkdir(exist_ok=True)
-    fname = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "_", Path(fname).name) or "atasament"
     target = folder / fname
     target.write_bytes(data)
     return str(target)
@@ -1103,7 +1086,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 import updater
                 info = {"ok": True, "standalone": STANDALONE, "updated": updater.UPDATED["version"], "lang": cfg.get("lang", "ro"), "library": LIB,
                         "stirling": bool(Stirling.install_dir()), "version": desktop.app_version(),
-                        "onboarded": cfg.get("onboarded", "")}
+                        "onboarded": cfg.get("onboarded", ""), "cert": cfg.get("cert", "")}
                 if STANDALONE:
                     info.update(apps=desktop.APPS, ai=desktop.current_ai())
                 return self.json(info)
@@ -1376,7 +1359,39 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     items.append({"name": name, "url": url, "token": token})
                 desktop.save_settings(mcp=items, chatUserSettings=bool(b.get("userSettings")))
                 return self.json({"ok": True})
+            if path == "/api/attachsearch":
+                with LOCK:
+                    return self.json({"ok": True, "keys": attach.search(open_doc(b["path"]), str(b.get("q") or ""))})
+            if path == "/api/attachchange":
+                src, add = Path(b["path"]), []
+                if b.get("pick"):
+                    import desktop
+                    add = desktop.pick_pdfs(str(fx_sign.home_dir(src)), "all")  # în afara LOCK: fereastra poate sta deschisă
+                    if not add:
+                        return self.json({"ok": True, "cancelled": True})
+                with LOCK:
+                    target = attach.change(src, add, b.get("remove") or [])
+                    _docs.pop(str(target).lower(), None)
+                res = {"ok": True, "out": str(target), "sigs": [], "texts": 0, "edits": 0, "rotated": 0, "page": 1}
+                event("saved", source=str(src), **{k: v for k, v in res.items() if k != "ok"})
+                return self.json(res)
             if path == "/api/attachment":
+                if b.get("how") == "save":
+                    import desktop
+                    with LOCK:
+                        name, data = attach.read(open_doc(b["path"]), b["key"])
+                    picked = desktop.pick_save(str(fx_sign.home_dir(Path(b["path"]))), name, any_type=True)  # în afara LOCK
+                    if not picked:
+                        return self.json({"ok": True, "cancelled": True})
+                    if os.path.normcase(os.path.abspath(picked)) == os.path.normcase(os.path.abspath(b["path"])):
+                        return self.json({"ok": False, "error": "Alege alt nume: acesta e PDF-ul deschis."}, 400)
+                    Path(picked).write_bytes(data)
+                    return self.json({"ok": True, "out": picked})
+                if b.get("how") == "open":
+                    with LOCK:
+                        name = attach.read(open_doc(b["path"]), b["key"])[0]
+                    if Path(name).suffix.lower() in attach.RISKY:
+                        return self.json({"ok": False, "error": "Fișierul poate porni un program, deci nu se deschide de aici. Salvează-l și deschide-l doar dacă știi de la cine e."}, 400)
                 out_path = save_attachment(b["path"], b["key"])
                 if b.get("how") == "open":
                     os.startfile(out_path)  # noqa: S606 - XML-ul se deschide cu aplicația lui
@@ -1394,7 +1409,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.json({"ok": True, "library": LIB, "count": len(library(LIB))})
             if path == "/api/settings":
                 import desktop
-                desktop.save_settings(**{k: v for k, v in b.items() if k in ("ai", "lang", "onboarded", "chatMode")})
+                desktop.save_settings(**{k: v for k, v in b.items() if k in ("ai", "lang", "onboarded", "chatMode", "cert")})
                 return self.json({"ok": True})
             if path == "/api/ping":
                 if STANDALONE:
@@ -1524,7 +1539,8 @@ def run(srv):
     if STANDALONE:
         threading.Thread(target=watchdog, args=(srv,), daemon=True).start()
     if Stirling.install_dir():
-        Stirling.warm()
+        if not os.environ.get("FX_NO_COMPONENTS"):  # testele: Stirling rămâne pornit după editor, deci fiecare ar lăsa unul în urmă
+            Stirling.warm()
     if STANDALONE:
         # Componentele care lipsesc (LibreOffice, Stirling, Node.js, legătura cu Claude) vin singure, în fundal.
         try:

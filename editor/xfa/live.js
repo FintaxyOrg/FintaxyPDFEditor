@@ -15,7 +15,7 @@ const SCALE = (96 / 72) * 1.15 // 100% = cât 100% în Adobe, ca în editor
 const PRESS = ['button', 'checkButton', 'signature'] // câmpuri care se apasă, nu se scriu
 const api = (p, q = {}) => `/api/xfa/${p}?` + new URLSearchParams({ t: TOKEN, ...q })
 
-let id = '', version = 0, shown = 0, fields = {}, types = {}, zoom = 1, pdf = null, dirty = false
+let id = '', version = 0, shown = 0, fields = {}, types = {}, zoom = 1, pdf = null, dirty = false, attached = []
 let editor = null, focusNext = null, pressed = null, reveal = null
 const families = new Set()
 
@@ -64,6 +64,7 @@ async function apply(r) {
   if (r.view) ({ fields, types } = r.view)
   if (r.version) version = r.version
   if (r.focus) focusNext = r.focus
+  if (r.attachments) attached = r.attachments
   if (version !== shown) await draw()
   for (const [path, f] of Object.entries(r.touched || {})) {
     fields[path] = f
@@ -186,7 +187,13 @@ function paint(e, [tid, value, text, access, required, , styles]) {
   }
   if (t.ui !== 'button') box.style.setProperty('background-color', back, back ? 'important' : '')
   if (ink) box.style.color = ink
-  const can = open && t.ui !== 'imageEdit'
+  if (t.ui === 'signature') {      // caseta de semnătură: stegulețul roșu, ca în Adobe
+    const place = e.querySelector('.fxSignature') || e
+    place.classList.add('fxSign')
+    if (!place.querySelector('.fxTag')) place.append(el('span', { class: 'fxTag' }, tr('Semnează')))
+    e.title = tr('Semnează electronic aici')
+  }
+  const can = t.ui === 'signature' || open && t.ui !== 'imageEdit' // formularul validat e blocat, dar se semnează
   if (can) e.tabIndex = 0
   else e.removeAttribute('tabindex')
   e.classList.toggle('fxClick', can && (PRESS.includes(t.ui) || t.ui === 'choiceList'))
@@ -222,7 +229,15 @@ function act(f) {
   const t = typeOf(f), path = f.dataset.fxPath
   if (t.ui === 'button') event('click', path)
   else if (t.ui === 'checkButton') { if (!t.radio || !fields[path][1]) event('check', path, !fields[path][1]) }
-  else if (t.ui === 'signature') toast('Semnătura se pune după salvare, cu „Semnătură electronică”.')
+  else if (t.ui === 'signature') sign(path)
+}
+// Semnătura se pune pe fișierul salvat: salvăm copia, iar editorul deschide semnarea pentru caseta apăsată.
+function sign(path) {
+  closeEditor(true)
+  later(async () => {
+    if (!attached.some(a => /\.xml$/i.test(a.name)) && await question({ kind: 'box', buttons: 1, title: tr('Declarația nu e validată'), msg: tr('Apasă întâi VALIDARE. Semnezi oricum?') }) !== 1) return
+    await saveCopy(path)
+  })
 }
 function tab(e) {
   const from = editor ? editor.field : e.target.closest('[data-fx-path]')
@@ -376,14 +391,15 @@ $('#save').textContent = tr('Salvează')
 $('#close').textContent = tr('Închide')
 $('#zin').onclick = () => setZoom(zoom + 0.1)
 $('#zout').onclick = () => setZoom(zoom - 0.1)
+async function saveCopy(sign) {
+  const r = await send({ op: 'save' })
+  dirty = false
+  call({ op: 'close', id }).catch(() => {})
+  say('saved', { out: r.out, sign })
+}
 $('#save').onclick = () => {
   closeEditor(true)
-  later(async () => {
-    const r = await send({ op: 'save' })
-    dirty = false
-    call({ op: 'close', id }).catch(() => {})
-    say('saved', { out: r.out })
-  })
+  later(() => saveCopy())
 }
 $('#close').onclick = () => {
   closeEditor(true)

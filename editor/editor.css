@@ -2,7 +2,7 @@
   --bg: #eceef3; --panel: #ffffff; --ink: #1c2230; --muted: #6a7284; --faint: #9aa1b0; --line: #e1e4eb;
   --accent: #2f6bff; --accent-ink: #1f4fd1; --accent-soft: #eaf0ff; --danger: #d6455d; --ok: #1f9d6b;
   --shadow: 0 10px 30px rgba(18, 28, 56, .14); --radius: 12px;
-  --top: 48px; --rail: 50px;
+  --top: 48px; --rail: 50px; --dock: 0px;
 }
 [hidden] { display: none !important; }
 * { box-sizing: border-box; }
@@ -62,7 +62,7 @@ button.secondary:hover { background: #f6f7fa; }
 .rail button:hover { background: #f1f3f7; }
 .rail button.on { background: var(--accent); color: #fff; box-shadow: 0 4px 12px rgba(47, 107, 255, .3); }
 .rail-sep { width: 22px; height: 1px; background: var(--line); margin: 4px 0; }
-.ctxbar { position: fixed; top: calc(var(--top) + 10px); left: calc(var(--rail) + 50%); transform: translateX(-50%); z-index: 24;
+.ctxbar { position: fixed; top: calc(var(--top) + 10px); left: calc(var(--rail) + var(--dock) / 2 + 50%); transform: translateX(-50%); z-index: 24;
   display: flex; align-items: center; gap: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
   padding: 5px 8px; box-shadow: var(--shadow); white-space: nowrap; }
 .ctxbar:empty { display: none; }
@@ -72,8 +72,38 @@ button.secondary:hover { background: #f6f7fa; }
 .ctxbar .swatch.on { box-shadow: 0 0 0 2px var(--accent); }
 .ctxbar .val { min-width: 38px; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
 
+/* ---- caseta de semnătură goală, ca în Adobe ---- */
+.sigtag { position: absolute; z-index: 3; padding: 0; border: 1px dashed #3c4456; background: rgba(47, 107, 255, .1); text-align: left; overflow: visible; }
+.sigtag:hover, .sigtag:focus-visible { background: rgba(47, 107, 255, .22); outline: 2px solid var(--accent); }
+.sigtag span { position: absolute; left: 0; top: 0; height: 16px; padding: 0 12px 0 5px; background: #e5484d; color: #fff; font-size: 10.5px; font-weight: 700; line-height: 16px;
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 0 100%); }
+body:not([data-tool=select]) .sigtag { pointer-events: none; }
+.form details.more { margin: 2px 0 10px; }
+.form details.more summary { cursor: pointer; color: var(--muted); font-size: 12.5px; margin-bottom: 8px; }
+
+/* ---- atașamente: panoul din stânga, lângă unelte ---- */
+@media (min-width: 860px) { body.docked { --dock: 280px; } body.docked .dock { box-shadow: none; } }
+.dock { position: fixed; z-index: 24; top: var(--top); left: var(--rail); bottom: 0; width: 280px; background: var(--panel); display: flex; flex-direction: column;
+  border-right: 1px solid var(--line); box-shadow: 10px 0 30px rgba(18, 28, 56, .12); }
+.dock .dh { display: flex; align-items: center; gap: 6px; padding: 10px 8px 6px 14px; }
+.dock .dh h2 { flex: 1; margin: 0; font-size: 14px; }
+.dock .atb { display: flex; align-items: center; gap: 2px; padding: 0 8px 8px; border-bottom: 1px solid var(--line); }
+.dock .grow { flex: 1; }
+.dock .search { margin: 10px 10px 2px; display: flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 10px; padding: 0 10px; color: var(--muted); }
+.dock .search input { border: 0; outline: none; background: none; font: inherit; height: 32px; flex: 1; min-width: 0; color: var(--ink); }
+.dock .atl { flex: 1; overflow: auto; padding: 6px; outline: none; }
+.dock .at { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 4px 8px; border-radius: 9px; cursor: default; user-select: none; }
+.dock .at:hover { background: #f1f3f7; }
+.dock .at.on { background: var(--accent-soft); color: var(--accent-ink); }
+.dock .atl:focus-visible .at.on { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.dock .an { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dock .meta { flex: none; color: var(--muted); font-size: 12px; }
+.dock .at button.secondary { flex: none; height: 26px; padding: 0 8px; font-size: 12px; color: var(--ink); }
+.rail [data-panel=attach] { position: relative; order: 1; } /* sub Claude, care se pune mai târziu */
+.rail [data-panel=attach].on .count { box-shadow: 0 0 0 1.5px #fff; }
+
 /* ---- pagini ---- */
-main { position: fixed; top: var(--top); left: var(--rail); right: 0; bottom: 0; overflow-y: scroll; overflow-x: auto; outline: none;
+main { position: fixed; top: var(--top); left: calc(var(--rail) + var(--dock)); right: 0; bottom: 0; overflow-y: scroll; overflow-x: auto; outline: none;
   display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 64px 24px 80px; }
 .page { position: relative; flex: none; background: #fff; box-shadow: 0 1px 3px rgba(18, 28, 56, .08), 0 8px 26px rgba(18, 28, 56, .12); }
 .page > img { display: block; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; }
@@ -137,7 +167,7 @@ body:not([data-tool=edit]) .run { display: none; }
 .linkbtn.danger { color: var(--danger); }
 
 /* semnăturile */
-.flyout { position: fixed; z-index: 40; top: calc(var(--top) + 8px); left: calc(var(--rail) + 8px); width: 280px; max-height: calc(100vh - var(--top) - 24px);
+.flyout { position: fixed; z-index: 40; top: calc(var(--top) + 8px); left: calc(var(--rail) + var(--dock) + 8px); width: 280px; max-height: calc(100vh - var(--top) - 24px);
   overflow: auto; background: #fff; border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); padding: 10px; }
 .flyout h3 { margin: 2px 4px 8px; font-size: 13px; color: var(--muted); font-weight: 600; }
 .sigopt { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 8px 8px; border: 1px solid var(--line);
@@ -153,8 +183,8 @@ body:not([data-tool=edit]) .run { display: none; }
   body.side { --side: 400px; }
   body.side main { right: var(--side); }
   body.side .drawer { box-shadow: none; }
-  body.side .ctxbar, body.side .hint { left: calc(var(--rail) + (100vw - var(--rail) - var(--side)) / 2); }
-  body.side .hint { max-width: calc(100vw - var(--rail) - var(--side) - 24px); }
+  body.side .ctxbar, body.side .hint { left: calc(var(--rail) + var(--dock) + (100vw - var(--rail) - var(--dock) - var(--side)) / 2); }
+  body.side .hint { max-width: calc(100vw - var(--rail) - var(--dock) - var(--side) - 24px); }
 }
 .drawer { position: fixed; z-index: 45; top: var(--top); right: 0; bottom: 0; width: min(400px, 92vw); background: #fff;
   border-left: 1px solid var(--line); box-shadow: -10px 0 30px rgba(18, 28, 56, .12); display: flex; flex-direction: column; }
@@ -197,7 +227,7 @@ body:not([data-tool=edit]) .run { display: none; }
 .clist .c .ct { color: var(--muted); font-size: 12px; }
 .empty { color: var(--muted); padding: 18px 12px; }
 
-.hint { position: fixed; left: calc(var(--rail) + 50%); transform: translateX(-50%); bottom: 12px; z-index: 20; color: var(--muted); font-size: 12px;
+.hint { position: fixed; left: calc(var(--rail) + var(--dock) / 2 + 50%); transform: translateX(-50%); bottom: 12px; z-index: 20; color: var(--muted); font-size: 12px;
   background: rgba(255, 255, 255, .94); border: 1px solid var(--line); border-radius: 99px; padding: 5px 12px; pointer-events: none; white-space: nowrap;
   max-width: calc(100vw - var(--rail) - 24px); overflow: hidden; text-overflow: ellipsis; }
 .hint:empty { display: none; }
