@@ -404,9 +404,13 @@ function changed() {
 function dirty() {
   const n = changed().length
   const btn = $('#btnSave')
-  btn.disabled = !n || S.doc?.signed
-  btn.textContent = tr(n ? `Salvează (${n})` : 'Salvează')
-  $('#btnSaveMore').disabled = !S.doc  // „Salvează ca” merge și fără modificări: o copie a documentului
+  // fără modificări „Salvează” n-are ce face: butonul devine „Salvează ca…” (o copie a documentului), fără săgeată
+  const copy = !!S.doc && !n
+  btn.disabled = !S.doc || !!S.saving || (n > 0 && !!S.doc.signed)
+  btn.textContent = tr(copy ? 'Salvează ca…' : n ? `Salvează (${n})` : 'Salvează')
+  $('#saveSplit').classList.toggle('copy', copy)
+  $('#btnSaveMore').disabled = !S.doc || !!S.saving
+  if (copy) closeSaveMenu()
 }
 function select(it) {
   S.sel = it
@@ -2377,7 +2381,7 @@ $('#zin').addEventListener('click', () => stepZoom(1))
 $('#rotL').addEventListener('click', e => rotate(-90, e.shiftKey))
 $('#rotR').addEventListener('click', e => rotate(90, e.shiftKey))
 $('#zpct').addEventListener('click', () => setZoom(1))
-$('#btnSave').addEventListener('click', () => save())
+$('#btnSave').addEventListener('click', () => (changed().length ? save() : saveAs()))
 $('#btnSaveMore').append(icon('down'))
 $('#btnSaveMore').addEventListener('click', toggleSaveMenu)
 $('#btnCert').addEventListener('click', () => openCertSign())
