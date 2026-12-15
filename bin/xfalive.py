@@ -7,6 +7,7 @@ XML-ul), cu o actualizare incrementală, ca la xfaprep / xfafill.
 """
 from __future__ import annotations
 
+import functools
 import io
 import json
 import re
@@ -102,9 +103,12 @@ def datasets_with(datasets: bytes, name: str, form: dict) -> bytes:
 
 
 class Live:
-    def __init__(self, pdf: bytes, auto: dict | None = None, attachments: list | None = None):
+    def __init__(self, pdf: bytes, auto: dict | None = None, attachments: list | None = None, base: bytes | None = None):
+        """`base`: formularul pe care se scrie, când nu e chiar `pdf` (la unul semnat, datele vin din `pdf`)."""
         self.pdf = pdf
         self.template, self.datasets = xfafill.parts(pdf)
+        if base is not None:
+            self.template = xfafill.parts(base)[0]
         tree = template_json(self.template)
         self.name = tree["a"].get("name", "form1")
         self.lock = threading.RLock()
@@ -173,6 +177,41 @@ def base_of(pdf: bytes) -> bytes:
     m = re.findall(rb"/FxBase (\d+)", pdf)
     n = int(m[-1]) if m else 0
     return pdf[:n] if 0 < n < len(pdf) and b"%%EOF" in pdf[max(0, n - 64):n] else pdf
+
+
+def unsigned(pdf: bytes) -> bytes | None:
+    """Formularul din care pornește completarea. La un PDF semnat: ultima lui variantă dinainte de semnătură (Adobe scrie
+    semnătura, uneori și paginile „tipărite”, după formularul ANAF, care rămâne întreg la început). None = nu există."""
+    import fitz
+
+    import fx_sign
+    import xfaview
+
+    def form(part: bytes) -> bool:
+        try:
+            with fitz.open(stream=part, filetype="pdf") as d:
+                return xfaview.needs(d) and not fx_sign.is_signed(d)
+        except Exception:      # o bucată care nu e un PDF întreg
+            return False
+
+    base = base_of(pdf)
+    if form(base):
+        return base
+    for m in reversed(list(re.finditer(rb"%%EOF[\r\n]*", base))):
+        if m.end() < len(base) and form(base[:m.end()]):
+            return base_of(base[:m.end()])
+    return None
+
+
+@functools.lru_cache(maxsize=64)
+def _can_fill(path: str, _mtime: int, _size: int) -> bool:
+    return unsigned(Path(path).read_bytes()) is not None
+
+
+def can_fill(path: str) -> bool:
+    """Formularul se poate completa aici (cel semnat: o copie a lui, nesemnată)."""
+    st = Path(path).stat()
+    return _can_fill(str(path), st.st_mtime_ns, st.st_size)
 
 
 def ours(pdf: bytes) -> bool:
@@ -261,9 +300,12 @@ class Session:
         import secrets
         self.path = Path(path)
         raw = self.path.read_bytes()
-        self.base = base_of(raw)
+        self.base = unsigned(raw)
+        if self.base is None:
+            raise LiveError("PDF-ul semnat nu mai are în el formularul nesemnat, deci nu se poate completa.")
+        self.signed = b"/ByteRange" in raw[len(self.base):]
         self.id = secrets.token_hex(8)
-        self.live = Live(raw, attachments=attachments_of(raw))
+        self.live = Live(raw, attachments=attachments_of(raw), base=self.base)
         self.data, self.state, self.version = None, {}, 0
         self.dirty = False
 
@@ -287,11 +329,12 @@ class Session:
         """Scrie copia completată lângă original. `r`: răspunsul motorului cu data și files."""
         files = [f for f in r["files"] if f.get("text") is not None or f.get("b64")]
         pdf = build(self.base, datasets_with(self.live.datasets, self.live.name, r["data"]), files=files)
-        stem = re.sub(r"_(completat|validat)$", "", self.path.stem)
+        stem = re.sub(r"([_ ](completat|validat|semnat|signed))+$", "", self.path.stem, flags=re.I)
         done = any(f["name"].lower().endswith(".xml") for f in files)
         target = self.path.with_name(f"{stem}_{'validat' if done else 'completat'}.pdf")
         n = 2
-        while target.exists() and not _replaceable(target):
+        # copia unui PDF semnat nu înlocuiește nimic: lângă el poate fi chiar copia din care a fost semnat
+        while target.exists() and (self.signed or not _replaceable(target)):
             target = target.with_name(f"{stem}_{'validat' if done else 'completat'} ({n}).pdf")
             n += 1
         tmp = target.with_name(f".{target.stem}.tmp.pdf")

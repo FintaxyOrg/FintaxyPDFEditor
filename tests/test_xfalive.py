@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 folder = Path(tempfile.mkdtemp(prefix="pdfsign-live-"))
 PORT = "8796"
 os.environ.update(FX_STATE=str(folder / "state"), FX_TOKEN="test", FX_PORT=PORT, FX_NO_COMPONENTS="1")
-sys.path.insert(0, str(ROOT / "bin"))
+sys.path[:0] = [str(ROOT / "bin"), str(ROOT / "tests")]
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 (folder / "state").mkdir(parents=True)
 
@@ -40,6 +40,11 @@ def check(name, ok, detail=""):
     print(("  ok    " if ok else "  FAIL  ") + name + (f"  [{str(detail)[:300]}]" if detail and not ok else ""), flush=True)
     if not ok:
         FAILED.append(name)
+
+
+def check_ok(name, ok, detail=""):
+    check(name, ok, detail)
+    return bool(ok)
 
 
 class Form:
@@ -156,6 +161,30 @@ def d700():
     check("un fișier care nu e copia noastră nu se suprascrie", out3.name == "d700_completat (2).pdf" and (folder / "d700_completat.pdf").read_bytes() == before, out3)
 
 
+def signed():
+    print("\n== formular semnat: se completează o copie ==")
+    import certsign
+    import fx_sign
+    import make_fixtures
+    fx = make_fixtures.make(folder / "fx")
+    os.environ.update(FX_TEST_PFX=str(fx["pfx_ec"]), FX_TEST_PFX_PASS=make_fixtures.PFX_PASS)
+    res = certsign.sign_many("", [{"path": str(folder / "d700_validat.pdf"), "place": "auto"}], "Test", "")
+    res = (res.get("results") if isinstance(res, dict) else res)[0]
+    if not check_ok("semnarea copiei validate", res.get("ok"), res):
+        return
+    out = Path(res["out"])
+    raw = out.read_bytes()
+    check("fișierul semnat se poate completa ca o copie", xfalive.can_fill(str(out)))
+    f = Form(out, ZIP)
+    check("copia are datele semnate", f.get("SubB[0].cif[0]")[1] == "12345674", f.get("SubB[0].cif[0]"))
+    f.do("click", "SubA[0].B_debloc[0]")
+    f.do("set", "SubB[0].den1[0]", "CORECTAT SRL")
+    copy = f.save()
+    with fitz.open(copy) as d:
+        check("copia e nesemnată și încă formular", not fx_sign.is_signed(d) and fx_sign.is_xfa(d))
+    check("fișierul semnat e neatins, copia nu suprascrie nimic", out.read_bytes() == raw and copy not in (out, folder / "d700_validat.pdf"), copy)
+
+
 def d300():
     print("\n== D300 scos din SAGA: calcule și VALIDARE ==")
     src = folder / "d300.pdf"
@@ -208,6 +237,7 @@ def main():
     try:
         izolare()
         d700()
+        signed()
         d300()
         server()
     finally:

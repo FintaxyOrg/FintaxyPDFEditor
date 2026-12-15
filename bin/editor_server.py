@@ -131,6 +131,15 @@ def is_xfa_view(path: str) -> bool:
 XFA_LOCKED = "Formularul inteligent (XFA) nu se poate modifica aici: îl citești, îl printezi și îl semnezi electronic."
 
 
+def xfa_can_fill(path: str) -> bool:
+    import xfalive
+    try:
+        return xfalive.can_fill(path)
+    except Exception:
+        traceback.print_exc()
+        return False
+
+
 def xfa_prepare(path: str) -> str:
     import xfaprep
     return xfaprep.kind(path)
@@ -165,6 +174,8 @@ def doc_info(path: str) -> dict:
             # Formular XFA dinamic: paginile vin din PDF-ul de vizualizare, deci documentul e doar-citire aici.
             "xfaView": view is not doc,
             "signed": fx_sign.is_signed(doc),
+            # formular ANAF care se completează aici; cel semnat, ca o copie nesemnată
+            "xfaFill": bool(xfa) and xfa_can_fill(path),
             "sigfields": fx_sign.signature_fields(doc),
             # Formular XFA dinamic: casetele de semnătură din formular (semnătura vizibilă, ca în Acrobat), nesemnate.
             "xfaSigfields": xfa_sigfields(doc) if view is not doc else [],

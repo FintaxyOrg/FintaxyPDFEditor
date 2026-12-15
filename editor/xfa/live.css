@@ -35,7 +35,7 @@ button:disabled { opacity: .5; cursor: default; }
 dialog { max-width: 480px; padding: 18px 20px; border: 0; border-radius: 12px; box-shadow: 0 12px 40px rgba(18, 28, 56, .35); color: inherit; font: inherit; }
 dialog::backdrop { background: rgba(18, 28, 56, .35); }
 dialog h3 { margin: 0 0 8px; font-size: 15px; }
-dialog p { margin: 0 0 14px; max-height: 50vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+dialog p { margin: 0 0 14px; padding-right: 4px; max-height: 50vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 dialog .row { display: flex; justify-content: flex-end; gap: 8px; }
 dialog label { display: block; margin: 0 0 10px; }
 dialog :is(input, select, textarea) { box-sizing: border-box; width: 100%; padding: 6px 8px; border: 1px solid #c9d0e0; border-radius: 8px; font: inherit; }
