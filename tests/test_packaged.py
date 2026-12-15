@@ -128,8 +128,18 @@ def main(folder: Path):
         with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/editor/xfa/live.html", timeout=10) as page:
             check("pagina de completare e în pachet", b"live.js" in page.read())
 
+        # traducerea (Claude simulat): modulul e în pachet și scrie copia
+        r = api("POST", "translate", {"path": str(f["doc"]), "lang": "en", "pages": "1"})
+        for _ in range(200):
+            if r.get("state") != "running":
+                break
+            time.sleep(0.3)
+            r = api("GET", "translate/status", q={"id": r["id"]})
+        out = (r.get("result") or {}).get("out") or ""
+        check("traducerea merge din aplicația construită", r.get("state") == "done" and Path(out).is_file() and Path(out).stem.endswith("_en"), r)
+
         # chatul (agent simulat)
-        st = api("GET", "chat/status")
+        st =api("GET", "chat/status")
         check("chatul e disponibil", st.get("available"), st)
         api("POST", "chat/send", {"path": str(f["doc"]), "text": "Ce număr are contractul?", "page": 1})
         text, done = "", False
