@@ -100,6 +100,7 @@ const EN = {
   'Rotește pagina spre dreapta · Shift = toate paginile': 'Rotate page right · Shift = all pages', 'Comentariile': 'Comments',
   'Selectează și mută (V)': 'Select and move (V)', 'Semnătură (S)': 'Signature (S)', 'Adaugă text (T)': 'Add text (T)',
   'Editează textul din PDF (E)': 'Edit PDF text (E)', 'Toate uneltele PDF': 'All PDF tools', 'Salvează': 'Save', 'Se salvează…': 'Saving…',
+  'Salvează ca…': 'Save as…',
   'Printează (Ctrl+P)': 'Print (Ctrl+P)', 'Printează': 'Print',
   'Unele pagini nu erau încărcate. Printează cu butonul de printare (Ctrl+P), care le pregătește pe toate.':
     'Some pages were not loaded yet. Print with the print button (Ctrl+P), which prepares all of them.',

@@ -1109,6 +1109,28 @@ class Handler(http.server.BaseHTTPRequestHandler):
                        "page": int(items[0]["page"]) if items else int(rot["pages"][0]) if rot else 1}
                 event("saved", source=str(src), **{k: v for k, v in res.items() if k != "ok"})
                 return self.json(res)
+            if path == "/api/saveas":
+                import desktop
+                import shutil
+                src = Path(b["path"])
+                items = b.get("items") or []
+                if items and is_xfa_view(str(src)):
+                    return self.json({"ok": False, "error": XFA_LOCKED}, 400)
+                shown = md_source(str(src)) or src  # un .md sau un .docx deschis: numele propus e al lui
+                signed = any(it.get("type") == "sig" for it in items)
+                name = fx_sign.output_path(src, signed=signed).name if items else Path(shown).stem + ".pdf"
+                picked = desktop.pick_save(str(fx_sign.home_dir(src)), name)  # în afara LOCK: fereastra poate sta deschisă
+                if not picked:
+                    return self.json({"ok": True, "cancelled": True})
+                target = Path(picked)
+                with LOCK:
+                    if items:
+                        stamp(src, items, sig_indexes(items), target=target)
+                    elif target.resolve() != src.resolve():
+                        shutil.copyfile(src, target)
+                    _docs.pop(str(target).lower(), None)
+                event("saved", source=str(src), out=str(target), saveAs=True)
+                return self.json({"ok": True, "out": str(target)})
             if path == "/api/print":
                 return self.json(print_prepare(b["path"], b.get("items") or []))
             if path == "/api/organize":
@@ -1283,7 +1305,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # un fișier scris de Claude în conversație: PDF-ul se deschide în editor (din pagină), restul în Explorer
                 import acp_chat
                 f = acp_chat.written_file(b["chat"], str(b.get("file") or ""))
-                subprocess.Popen(["explorer.exe", f"/select,{f}"])
+                import winenv
+                winenv.show_in_explorer(f)
                 return self.json({"ok": True})
             if path == "/api/chat/setup":
                 import acp_chat
@@ -1312,7 +1335,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if b.get("how") == "open":
                     os.startfile(out_path)  # noqa: S606 - XML-ul se deschide cu aplicația lui
                 else:
-                    subprocess.Popen(["explorer.exe", f"/select,{out_path}"])
+                    import winenv
+                    winenv.show_in_explorer(out_path)
                 return self.json({"ok": True, "out": out_path})
             if path == "/api/library":
                 import desktop
@@ -1348,7 +1372,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if path == "/api/open":
                 p = b["path"]
                 if b.get("how") == "explorer":
-                    subprocess.Popen(["explorer.exe", f"/select,{p}"] if os.path.isfile(p) else ["explorer.exe", p])
+                    import winenv
+                    # un .md sau un Word deschis: arătăm fișierul omului, nu PDF-ul de citit din folderul aplicației
+                    winenv.show_in_explorer(md_source(p) or p)
                 else:
                     os.startfile(p)  # noqa: S606 - deschide fișierul cu aplicația lui
                 return self.json({"ok": True})

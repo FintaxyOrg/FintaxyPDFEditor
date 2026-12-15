@@ -395,7 +395,7 @@ def hex_rgb(color: str):
     return tuple(int(c[i:i + 2], 16) / 255 for i in (0, 2, 4))
 
 
-def stamp(pdf: Path, items: list, sigs: list, rotate: dict | None = None) -> Path:
+def stamp(pdf: Path, items: list, sigs: list, rotate: dict | None = None, target: Path | None = None) -> Path:
     """Scrie în PDF ce s-a pus în editor. Pozițiile vin în pt, în pagina așa cum se vede (rotită).
 
     rotate: {pages: [n, ...], angle: ±90} se aplică la sfârșit, după ce elementele s-au scris în pagina de dinainte.
@@ -409,7 +409,8 @@ def stamp(pdf: Path, items: list, sigs: list, rotate: dict | None = None) -> Pat
     doc = fitz.open(stream=pdf.read_bytes(), filetype="pdf")  # din memorie: putem scrie peste același fișier
     if is_signed(doc):
         raise ValueError("PDF-ul are deja o semnătură digitală; orice modificare acum o invalidează.")
-    target = output_path(pdf, signed=any(it.get("type") == "sig" for it in items))
+    # target: „Salvează ca”, fișierul ales de om; altfel copia _editat / _semnat de lângă original
+    target = Path(target) if target else output_path(pdf, signed=any(it.get("type") == "sig" for it in items))
     bak = backup_path(target)
     if target.exists():
         shutil.copy2(target, bak)
@@ -456,6 +457,22 @@ def apply_items(doc, items: list, sigs: list, rotate: dict | None = None):
             write_line(page, it["segments"], chain, scale)
 
     # 2. Texte noi și semnături, peste pagină.
+    names = {}
+
+    def font_name(page, ff: str) -> str:
+        """Numele sub care intră fontul în pagină. La o salvare peste o copie de-a noastră, fontul de data trecută a
+        rămas doar cu literele folosite atunci: sub același nume, literele noi ar ieși goale. Deci nume nou."""
+        key = (page.number, ff)
+        if key not in names:
+            taken = {f[4] for f in page.get_fonts()}
+            base = "fx" + hashlib.sha1(ff.encode()).hexdigest()[:6]
+            name, k = base, 0
+            while name in taken:
+                k += 1
+                name = f"{base}n{k}"
+            names[key] = name
+        return names[key]
+
     for it in items:
         if it.get("type") not in ("sig", "text"):
             continue
@@ -474,7 +491,7 @@ def apply_items(doc, items: list, sigs: list, rotate: dict | None = None):
             for k, line in enumerate(str(it["text"]).replace("\u00a0", " ").rstrip("\n").split("\n")):
                 # Linia de bază: aceeași ca în editor (line-height 1.15).
                 pt = fitz.Point(x, y + fs * 0.92 + k * fs * 1.15) * page.derotation_matrix
-                page.insert_text(pt, line, fontsize=fs, fontname="fx" + hashlib.sha1(ff.encode()).hexdigest()[:6],
+                page.insert_text(pt, line, fontsize=fs, fontname=font_name(page, ff),
                                  fontfile=ff, rotate=page.rotation, color=hex_rgb(it.get("color")))
 
     # 3. Rotirea paginilor (în sensul acelor de ceasornic pentru unghi pozitiv).
