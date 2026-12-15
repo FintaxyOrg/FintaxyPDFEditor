@@ -10,6 +10,7 @@ Ce face depinde de textul mesajului:
   „încăpățânat” -> ignoră Oprește (aplicația trebuie să încheie singură tura)
   „/usage”  -> limitele abonamentului, ca Claude Code
   un prompt de sistem care cere un titlu -> „Titlu de test”
+  un prompt de sistem de traducere -> aceleași texte, cu „EN” în față
   altfel    -> „citește” PDF-ul (o unealtă) și răspunde cu calea folderului de lucru
 """
 import json
@@ -68,6 +69,11 @@ def prompt(rid, p):
     images = sum(1 for b in p.get("prompt") or [] if b.get("type") == "image")
     if isinstance(SESSIONS[sid]["system"], str) and "name chat conversations" in SESSIONS[sid]["system"]:
         text(sid, "Titlu de test")
+        return send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
+    if isinstance(SESSIONS[sid]["system"], str) and "You translate documents" in SESSIONS[sid]["system"]:
+        time.sleep(1)
+        d = json.loads(body[body.rindex("\n{") + 1:])
+        text(sid, json.dumps({k: "EN " + v for k, v in d.items()}, ensure_ascii=False))
         return send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
     if body.strip() == "/usage":
         text(sid, "## Claude Max subscription usage\n\n**5-hour limit** — **23%** · Resets Nov 30, 3:59 PM GMT+2\n"

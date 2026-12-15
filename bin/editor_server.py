@@ -1078,6 +1078,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 import desktop
                 cfg = desktop.settings()
                 return self.json(acp_chat.options({"model": cfg.get("chatModel"), "effort": cfg.get("chatEffort")}))
+            if path == "/api/translate/status":
+                import translate
+                return self.json(translate.status(q.get("id")))
             if path == "/api/chat/usage":
                 import acp_chat
                 return self.json(acp_chat.usage(force=q.get("force") == "1"))
@@ -1261,6 +1264,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if res.get("pdf"):
                     event("tool", source=b["path"], out=res["pdf"], tool="Validare și semnare declarații", kind="pdf")
                 return self.json(res)
+            if path == "/api/translate":
+                # Traducerea cu Claude (bin/translate.py): pornește în fundal, editorul întreabă cum stă.
+                import translate
+                return self.json(translate.start(b["path"], b.get("lang") or "", b.get("pages") or "", bool(b.get("both"))))
+            if path == "/api/translate/cancel":
+                import translate
+                return self.json(translate.cancel(b.get("id")))
             if path == "/api/certsign/cancel":
                 import certsign
                 return self.json({"ok": True, "cancelled": certsign.cancel()})
