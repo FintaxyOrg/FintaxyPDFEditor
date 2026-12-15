@@ -1305,7 +1305,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # un fișier scris de Claude în conversație: PDF-ul se deschide în editor (din pagină), restul în Explorer
                 import acp_chat
                 f = acp_chat.written_file(b["chat"], str(b.get("file") or ""))
-                subprocess.Popen(["explorer.exe", f"/select,{f}"])
+                import winenv
+                winenv.show_in_explorer(f)
                 return self.json({"ok": True})
             if path == "/api/chat/setup":
                 import acp_chat
@@ -1334,7 +1335,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if b.get("how") == "open":
                     os.startfile(out_path)  # noqa: S606 - XML-ul se deschide cu aplicația lui
                 else:
-                    subprocess.Popen(["explorer.exe", f"/select,{out_path}"])
+                    import winenv
+                    winenv.show_in_explorer(out_path)
                 return self.json({"ok": True, "out": out_path})
             if path == "/api/library":
                 import desktop
@@ -1370,7 +1372,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if path == "/api/open":
                 p = b["path"]
                 if b.get("how") == "explorer":
-                    subprocess.Popen(["explorer.exe", f"/select,{p}"] if os.path.isfile(p) else ["explorer.exe", p])
+                    import winenv
+                    # un .md sau un Word deschis: arătăm fișierul omului, nu PDF-ul de citit din folderul aplicației
+                    winenv.show_in_explorer(md_source(p) or p)
                 else:
                     os.startfile(p)  # noqa: S606 - deschide fișierul cu aplicația lui
                 return self.json({"ok": True})

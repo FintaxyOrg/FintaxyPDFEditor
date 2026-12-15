@@ -5,6 +5,7 @@ Totul e „cel mai bun efort”: orice eroare dă un răspuns gol, niciodată o 
 """
 import ctypes
 import os
+import subprocess
 import threading
 import time
 from ctypes import wintypes
@@ -18,6 +19,25 @@ except OSError:  # pragma: no cover
     dwmapi = None
 
 HWND = ctypes.c_void_p
+
+
+def explorer_cmd(path) -> str:
+    """Comanda care arată fișierul (selectat) sau folderul în Explorer.
+
+    E un șir, nu o listă: dintr-o listă, Python pune ghilimelele în jurul întregului argument când calea are spații
+    ("/select,C:\\A B\\x.pdf"), iar Explorer nu-l înțelege și deschide Documents. Ghilimelele stau doar pe cale."""
+    p = os.path.normpath(str(path))
+    if os.path.isfile(p):
+        return f'explorer.exe /select,"{p}"'
+    if not os.path.isdir(p):  # fișier mutat sau șters: măcar folderul lui; altfel Explorer ar deschide tot Documents
+        p = os.path.dirname(p)
+        if not os.path.isdir(p):
+            raise FileNotFoundError(f"Nu mai găsesc folderul: {p}")
+    return f'explorer.exe "{p}"'
+
+
+def show_in_explorer(path):
+    subprocess.Popen(explorer_cmd(path))
 user32.GetForegroundWindow.restype = HWND
 user32.IsWindowVisible.argtypes = [HWND]
 user32.IsIconic.argtypes = [HWND]
