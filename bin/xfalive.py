@@ -21,7 +21,6 @@ import xfafill
 import xfascript
 
 ENGINE = Path(__file__).with_name("xfa_live.js")
-NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 #: singura adresă pe care o pot cere scripturile: nomenclatorul public ANAF de județe, localități, străzi
 NOMENCLATOR = re.compile(r"^https://webnom\.anaf\.ro/Nomenclatoare/api/[\w/%.-]*$")
 KEEP = 4 * 3600      # un formular nefolosit atâta timp se închide
@@ -111,8 +110,8 @@ class Live:
         self.lock = threading.RLock()
         self.used = time.time()
         self.question = None
-        self.proc = subprocess.Popen([xfascript.node_binary(), "--stack-size=4000", str(ENGINE)], stdin=subprocess.PIPE,
-                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
+        self.proc = subprocess.Popen(**xfascript.sandboxed(ENGINE, "--stack-size=4000"), stdin=subprocess.PIPE,
+                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         self.first = self.send({"op": "open", "tree": tree, "data": form_data(self.datasets, self.name), "auto": auto,
                                 "attachments": attachments or [], "want": ["view"]})
 

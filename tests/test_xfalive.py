@@ -77,6 +77,37 @@ def values(form):
     return {k: f[1] for k, f in form.fields.items()}
 
 
+def izolare():
+    """Un PDF făcut cu rea intenție iese din modulul vm al lui Node: procesul nu trebuie să poată scrie, citi sau porni nimic."""
+    print("\n== scripturile din PDF nu ajung la calculator ==")
+    import subprocess
+    secret = folder / "secret.txt"
+    secret.write_text("SECRET-FISIER", encoding="utf-8")
+    os.environ["FX_PROBA"] = "SECRET-MEDIU"
+    mark = folder / "iesit.txt"
+    js = lambda p: str(p).replace("\\", "/")  # noqa: E731
+    attempts = {
+        "scrie un fișier": f'P.getBuiltinModule("fs").writeFileSync("{js(mark)}","x")',
+        "citește un fișier": f'OUT(P.getBuiltinModule("fs").readFileSync("{js(secret)}","utf8"))',
+        "pornește un program": f'P.getBuiltinModule("child_process").execSync("echo x> \\"{js(mark)}\\"")',
+        "vede variabilele aplicației": 'OUT(P.env.FX_PROBA+" "+P.env.FX_TOKEN)',
+    }
+    empty = {"n": "form1", "t": "", "g": True, "c": []}
+    for name, code in attempts.items():
+        for engine, host, out in ((xfalive.ENGINE, "app.alert", "console.println"), (xfascript.EMULATOR, "console.log", "app.alert")):
+            src = f'var P={host}.constructor("return process")();var OUT=function(x){{{out}("IESIT "+x)}};{code}'
+            if engine == xfalive.ENGINE:
+                script = {"k": "script", "a": {"contentType": "application/x-javascript"}, "x": src}
+                tree = {"k": "subform", "a": {"name": "form1"}, "c": [{"k": "field", "a": {"name": "F"}, "c": [
+                    {"k": "event", "a": {"activity": "initialize"}, "c": [script]}]}]}
+                req = {"op": "open", "tree": tree, "data": empty, "auto": {}, "attachments": [], "want": ["view"]}
+            else:
+                req = {"tmpl": {"k": "subform", "n": "form1", "c": []}, "scripts": {}, "data": empty, "expr": src, "zip": None}
+            r = subprocess.run(**xfascript.sandboxed(engine), input=json.dumps(req) + "\n", capture_output=True, text=True, encoding="utf-8", timeout=60)
+            check(f"{engine.name}: nu {name}", r.returncode == 0 and r.stdout and not mark.exists() and "SECRET" not in r.stdout, r.stdout[-300:] + r.stderr[:200])
+            mark.unlink(missing_ok=True)
+
+
 def d700():
     print("\n== D700: câmpuri, dată, listă de la ANAF, VALIDARE cu arhivă, blocare, salvare ==")
     src = folder / "d700.pdf"
@@ -175,6 +206,7 @@ def main():
     check("se cere doar nomenclatorul ANAF, nimic altceva", xfalive.nomenclator("https://example.com/x") == "" and xfalive.nomenclator("file:///c:/x") == "")
     xfalive.nomenclator = lambda url: '[{"denumire":"CLUJ","cod":"12","afp":[]},{"denumire":"IASI","cod":"22","afp":[]}]'
     try:
+        izolare()
         d700()
         d300()
         server()
