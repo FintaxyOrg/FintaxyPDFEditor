@@ -937,7 +937,7 @@ export function init(ctx) {
     if (!d.hidden && d.dataset.kind === 'chat') ctx.closeDrawer()
     else openChat()
   })
-  rail.append(ctx.h('span', { class: 'rail-sep' }), b)
+  rail.querySelector('#railClaude').after(b)
   document.addEventListener('keydown', e => {
     if (!((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'j')) return
     e.preventDefault()
