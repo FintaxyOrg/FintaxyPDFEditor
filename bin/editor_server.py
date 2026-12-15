@@ -147,6 +147,11 @@ def md_source(path: str):
     return mdview.source(path)
 
 
+def has_adobe() -> bool:
+    import winenv
+    return bool(winenv.adobe())
+
+
 def doc_info(path: str) -> dict:
     with LOCK:
         doc = open_doc(path)
@@ -166,7 +171,7 @@ def doc_info(path: str) -> dict:
             # D300 inteligent nevalidat, fără XML (scos din SAGA Web): se poate valida aici, ca în Adobe
             "xfaPrepare": xfa_prepare(path) if view is not doc else "",
             # Formularele XFA (ANAF) se completează în programul lor: Adobe citește datele din XFA, nu din câmpuri.
-            "xfa": xfa, "fields": 0 if xfa else sum(1 for p in doc for w in p.widgets()
+            "xfa": xfa, "adobe": bool(xfa and has_adobe()), "fields": 0 if xfa else sum(1 for p in doc for w in p.widgets()
                                                     if w.field_type in fx_sign.FIELD_KINDS and not w.field_flags & 1),
             "attachments": attachments(doc),
         }
@@ -1390,6 +1395,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     import winenv
                     # un .md sau un Word deschis: arătăm fișierul omului, nu PDF-ul de citit din folderul aplicației
                     winenv.show_in_explorer(md_source(p) or p)
+                elif b.get("how") == "adobe":
+                    import winenv
+                    exe = winenv.adobe()
+                    if not exe:
+                        return self.json({"ok": False, "error": "Adobe Reader nu e instalat pe calculatorul ăsta."}, 400)
+                    subprocess.Popen([exe, p])
                 else:
                     os.startfile(p)  # noqa: S606 - deschide fișierul cu aplicația lui
                 return self.json({"ok": True})

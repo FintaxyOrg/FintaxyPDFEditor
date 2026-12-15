@@ -284,14 +284,53 @@ def editor_url(port: int, token: str, path: str) -> str:
     return f"http://127.0.0.1:{port}/?" + urllib.parse.urlencode(q)
 
 
+def alert(text: str):
+    """Mesaj vizibil: aplicația n-are consolă, deci fără el o pornire nereușită arată ca și cum nu s-ar fi întâmplat nimic."""
+    print(text)
+    if os.environ.get("FX_TEST_ALERT"):  # la teste: în fișier, nu pe ecranul omului
+        Path(os.environ["FX_TEST_ALERT"]).write_text(text, encoding="utf-8")
+        return
+    import ctypes
+    ctypes.windll.user32.MessageBoxW(None, text, "PDF Sign", 0x30 | 0x10000)  # semnul de atenție, în față
+
+
+def existing(arg: str) -> str:
+    """Calea fișierului primit de la Windows, sau "" dacă nu există. Căile de peste 260 de caractere (dosare de clienți
+    pe Drive) se citesc doar cu prefixul \\\\?\\ când Windows nu are activate căile lungi."""
+    if not arg.strip():
+        return ""
+    if Path(arg).is_file():
+        return str(Path(arg).resolve())
+    p = os.path.abspath(arg)
+    if p.startswith("\\\\"):
+        return ""
+    long = "\\\\?\\" + p
+    return long if os.path.isfile(long) else ""
+
+
 def main(argv: list):
+    try:
+        start(argv)
+    except (Exception, SystemExit) as err:
+        import traceback
+        traceback.print_exc()
+        alert(("PDF Sign could not start:" if english() else "PDF Sign nu a putut porni:") + f"\n{err}")
+        sys.exit(1)
+
+
+def start(argv: list):
     STATE.mkdir(parents=True, exist_ok=True)
     # pythonw n-are consolă: ce ar fi mers pe stdout (evenimentele) și erorile merg în jurnal.
     log = open(STATE / "app-log.txt", "a", encoding="utf-8", buffering=1)
     sys.stdout = sys.stderr = log
     print(time.strftime("%Y-%m-%d %H:%M:%S ") + "start " + " | ".join(argv))
 
-    files = [str(Path(a).resolve()) for a in argv if a.strip() and Path(a).is_file()]
+    files = [f for f in map(existing, argv) if f]
+    missing = [a for a in argv if a.strip() and not existing(a)]
+    if missing:
+        alert(("Can't find the file:" if english() else "Nu găsesc fișierul:") + "\n" + "\n".join(missing))
+        if not files:
+            return
     if not files:
         # Fără PDF: ecranul de start. Fereastra de ales fișierul se deschide din el (singură, după prima pornire),
         # iar dacă omul renunță, aplicația rămâne deschisă.

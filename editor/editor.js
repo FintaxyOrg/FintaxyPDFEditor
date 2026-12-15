@@ -151,7 +151,16 @@ async function openDoc(path, page) {
   q.set('path', path)
   q.delete('sig')
   history.replaceState(null, '', '?' + q)
-  S.doc = await api('doc', { path })
+  // o declarație ANAF se desenează în 10-30 de secunde la prima deschidere: fără mesaj, fereastra goală pare blocată
+  const wait = h('div', { class: 'opening', role: 'status' }, h('span', { class: 'spin' }), h('b', {}, 'Se deschide documentul…'),
+    h('span', {}, 'Declarațiile ANAF durează până la un minut, doar prima dată.'))
+  const timer = setTimeout(() => document.body.append(wait), 500)
+  try {
+    S.doc = await api('doc', { path })
+  } finally {
+    clearTimeout(timer)
+    wait.remove()
+  }
   if (S.doc.path !== path && S.doc.mdSource) {
     // fișier Markdown: lucrăm mai departe cu PDF-ul lui de citit
     PATH = path = S.doc.path
@@ -1793,7 +1802,8 @@ function renderDocBar() {
   const rows = []
   if (d.xfa) {
     rows.push(h('div', { class: 'row' }, h('b', {}, 'Formular inteligent (XFA)'),
-      h('span', {}, 'ca declarațiile ANAF. Îl poți citi și semna electronic aici; datele se completează în programul ANAF sau în Adobe Reader.')))
+      h('span', {}, 'ca declarațiile ANAF. Îl poți citi și semna electronic aici; datele se completează în programul ANAF sau în Adobe Reader.'),
+      d.adobe ? h('button', { class: 'secondary', onclick: () => post('open', { path: PATH, how: 'adobe' }).catch(err => toast(err.message, { err: true })) }, 'Deschide în Adobe') : null))
     if (d.xfaPrepare) rows.push(h('div', { class: 'row' }, h('b', {}, 'Formular nevalidat'),
       h('span', {}, 'fără XML-ul declarației (așa îl dă programul de contabilitate). Îl validezi aici, ca în Adobe: XML-ul, validatorul ANAF, apoi formularul validat de semnat.'),
       h('button', { class: 'primary', onclick: () => openAnaf(PATH) }, 'Validează formularul')))

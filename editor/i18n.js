@@ -309,6 +309,10 @@ const EN = {
   'Cu stick-ul din birou (FintaxySign): apasă întâi „Reserve 2 min” în FintaxySign, ca să nu-l ia un coleg între fișiere (altfel PIN-ul se cere din nou).':
     'With the office stick (FintaxySign): first press “Reserve 2 min” in FintaxySign, so a colleague does not take it between files (otherwise the PIN is asked again).',
   'Formular inteligent (XFA)': 'Smart form (XFA)',
+  'Deschide în Adobe': 'Open in Adobe',
+  'Se deschide documentul…': 'Opening the document…',
+  'Declarațiile ANAF durează până la un minut, doar prima dată.': 'ANAF returns take up to a minute, only the first time.',
+  'Adobe Reader nu e instalat pe calculatorul ăsta.': 'Adobe Reader is not installed on this computer.',
   'ca declarațiile ANAF. Îl poți citi și semna electronic aici; datele se completează în programul ANAF sau în Adobe Reader.':
     'like ANAF tax returns. You can read and e-sign it here; the data is filled in the ANAF program or in Adobe Reader.',
   'completează-le direct pe pagină, apoi Salvează.': 'fill them in right on the page, then Save.', 'Atașat:': 'Attached:',
