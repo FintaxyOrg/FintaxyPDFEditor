@@ -3,6 +3,8 @@
 // apoi pornește PDF Sign. Fără drepturi de administrator, fără terminal, fără întrebări.
 //   PDF-Sign-Setup.exe            instalează (sau actualizează) și pornește aplicația
 //   PDF-Sign-Setup.exe /silent    la fel, fără fereastră și fără să pornească aplicația (pentru IT)
+//   ... /silent /auto             actualizarea automată (bin/updater.py): nu închide aplicația dacă omul a redeschis-o
+//   ... /log FIȘIER               scrie eroarea acolo;  /open [DOCUMENT]: la final pornește aplicația (și dacă nu a reușit)
 // Compilat de build.ps1 cu csc din .NET Framework 4 (vine cu Windows), C# 5.
 using System;
 using System.Diagnostics;
@@ -18,6 +20,19 @@ static class Setup
     static Form form;
     static Label status;
     static ProgressBar bar;
+    static bool auto;
+
+    static int Find(string[] args, string name)
+    {
+        return Array.FindIndex(args, a => a.Equals(name, StringComparison.OrdinalIgnoreCase));
+    }
+
+    static string AppExe()
+    {
+        string dir = Environment.GetEnvironmentVariable("FX_INSTALL_DIR"); // doar la teste
+        if (string.IsNullOrEmpty(dir)) dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Fintaxy PDF Sign");
+        return Path.Combine(dir, "PDF Sign.exe");
+    }
 
     [STAThread]
     static int Main(string[] args)
@@ -25,8 +40,23 @@ static class Setup
         bool silent = Array.Exists(args, a => a.Equals("/silent", StringComparison.OrdinalIgnoreCase) || a.Equals("-silent", StringComparison.OrdinalIgnoreCase));
         if (silent)
         {
-            try { Install(null); return 0; }
-            catch (Exception e) { Console.Error.WriteLine(e.Message); return 1; }
+            auto = Find(args, "/auto") >= 0;
+            int code = 0;
+            try { Install(null); }
+            catch (Exception e)
+            {
+                code = 1;
+                Console.Error.WriteLine(e.Message);
+                int at = Find(args, "/log");
+                try { if (at >= 0 && at + 1 < args.Length) File.WriteAllText(args[at + 1], e.Message); } catch { }
+            }
+            int open = Find(args, "/open");
+            if (open >= 0 && File.Exists(AppExe()))
+            {
+                string doc = open + 1 < args.Length ? "\"" + args[open + 1] + "\"" : "";
+                Process.Start(new ProcessStartInfo(AppExe(), doc) { WorkingDirectory = Path.GetDirectoryName(AppExe()), UseShellExecute = false });
+            }
+            return code;
         }
         Application.EnableVisualStyles();
         form = new Form();
@@ -97,7 +127,7 @@ static class Setup
             }
             string script = Path.Combine(temp, "PDF Sign", "install.ps1");
             if (!File.Exists(script)) throw new FileNotFoundException("Lipsește install.ps1 din pachet.");
-            var psi = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -File \"" + script + "\"");
+            var psi = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -File \"" + script + "\"" + (auto ? " -Auto" : ""));
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;
             psi.RedirectStandardError = true;
@@ -110,7 +140,7 @@ static class Setup
                 if (p.ExitCode != 0) throw new InvalidOperationException((err + "\n" + output).Trim());
             }
             if (progress != null) progress(100);
-            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Fintaxy PDF Sign", "PDF Sign.exe");
+            return AppExe();
         }
         finally
         {

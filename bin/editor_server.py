@@ -1073,7 +1073,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if path == "/api/info":
                 import desktop
                 cfg = desktop.settings()
-                info = {"ok": True, "standalone": STANDALONE, "lang": cfg.get("lang", "ro"), "library": LIB,
+                import updater
+                info = {"ok": True, "standalone": STANDALONE, "updated": updater.UPDATED["version"], "lang": cfg.get("lang", "ro"), "library": LIB,
                         "stirling": bool(Stirling.install_dir()), "version": desktop.app_version(),
                         "onboarded": cfg.get("onboarded", "")}
                 if STANDALONE:
@@ -1353,7 +1354,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if path == "/api/ping":
                 if STANDALONE:
                     CLIENTS[str(b.get("id"))] = time.time()
+                    import updater
+                    return self.json({"ok": True, "update": updater.ready()})
                 return self.json({"ok": True})
+            if path == "/api/update/seen":
+                import updater
+                updater.UPDATED["version"] = ""
+                return self.json({"ok": True})
+            if path == "/api/update/now":
+                # Pagina se închide singură după răspuns; instalarea pornește când nu mai e nicio fereastră.
+                import updater
+                if not updater.ready():
+                    return self.json({"ok": False, "error": "Nu e nicio versiune nouă de instalat."})
+                p = str(b.get("path") or "")
+                updater.NOW.update(restart=True, path=str(md_source(p) or p) if p and os.path.isfile(p) else "")
+                return self.json({"ok": True, "others": len([k for k in CLIENTS if k != str(b.get("id"))])})
             if path == "/api/bye":
                 CLIENTS.pop(str(b.get("id")), None)
                 if STANDALONE:
@@ -1466,6 +1481,8 @@ def run(srv):
             deps.auto()
         except Exception:
             traceback.print_exc(file=sys.stderr)
+        import updater
+        updater.start()
     try:
         srv.serve_forever(poll_interval=0.5)
     except KeyboardInterrupt:

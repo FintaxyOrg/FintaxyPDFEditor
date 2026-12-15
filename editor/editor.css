@@ -201,6 +201,8 @@ body:not([data-tool=edit]) .run { display: none; }
   background: rgba(255, 255, 255, .94); border: 1px solid var(--line); border-radius: 99px; padding: 5px 12px; pointer-events: none; white-space: nowrap;
   max-width: calc(100vw - var(--rail) - 24px); overflow: hidden; text-overflow: ellipsis; }
 .hint:empty { display: none; }
+button.pct.update, button.pct.update:hover { background: var(--accent); color: #fff; padding: 0 10px; }
+button.pct.update[hidden] { display: none; }
 .toasts { position: fixed; right: 14px; bottom: 14px; z-index: 60; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
 .toast { background: #1f2533; color: #fff; border-radius: 10px; padding: 9px 12px; box-shadow: var(--shadow); max-width: 360px; display: flex; gap: 10px; align-items: center; }
 .toast.err { background: #a3243b; }
