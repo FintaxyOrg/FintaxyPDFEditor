@@ -78,5 +78,35 @@ sx = sign(xfa, f["pfx_ec"])
 rx = unsign.clear(str(sx), unsign.signatures(str(sx))[0]["field"], B)
 check("declarație ANAF: înapoi exact la formularul nesemnat", Path(rx["out"]).read_bytes() == Path(xfa).read_bytes())
 
+
+# Adobe: completarea (aici „nume” = POPESCU) și semnătura în aceeași actualizare. Începutul fișierului e formularul
+# necompletat: „fără semnătură” nu trebuie să fie el (17.12.2026, D300 validat + semnat în Adobe ieșea gol din SAGA).
+from pyhanko.pdf_utils import generic  # noqa: E402
+from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter  # noqa: E402
+from pyhanko.sign import fields as sfields, signers  # noqa: E402
+form = Path(f["form"])
+w = IncrementalPdfFileWriter(io.BytesIO(form.read_bytes()), strict=False)
+for ref in w.root["/AcroForm"]["/Fields"]:
+    fo = ref.get_object()
+    if fo.get("/T") == "nume":
+        fo["/V"] = generic.TextStringObject("POPESCU")
+        w.mark_update(ref)
+pk = signers.SimpleSigner.load_pkcs12(str(f["pfx_rsa"]), passphrase=make_fixtures.PFX_PASS.encode())
+adobe = folder / "adobe_semnat.pdf"
+with adobe.open("wb") as fh:
+    signers.PdfSigner(signers.PdfSignatureMetadata(field_name="Semnatura"), signer=pk).sign_pdf(w, output=fh)
+check("ca la Adobe: completarea și semnătura în aceeași actualizare", len(unsign.signatures(str(adobe))) == 1
+      and unsign._previous(adobe.read_bytes(), unsign.signatures(str(adobe))[0]["start"]) == len(form.read_bytes()))
+ra = unsign.clear(str(adobe), "Semnatura", A)
+got = Path(ra["out"]).read_bytes()
+import fitz  # noqa: E402
+with fitz.open(stream=got, filetype="pdf") as dg:
+    vals = {wg.field_name: wg.field_value for wg in dg[0].widgets()}
+check("fără semnătură, dar cu ce s-a completat înainte de semnare (nu formularul gol)",
+      vals.get("nume") == "POPESCU" and not unsign.signatures(ra["out"]) and got != form.read_bytes(), )
+check("restul fișierului semnat rămâne neatins (actualizare incrementală)", got.startswith(adobe.read_bytes()))
+again = sign(Path(ra["out"]), f["pfx_ec"])
+check("se poate semna din nou (câmpul e gol de-a binelea)", [x["name"] for x in unsign.signatures(str(again))] == ["TEST SEMNATAR EC"])
+
 print("\nȘTERGE SEMNĂTURA: " + ("TOATE TESTELE AU TRECUT" if not fails else f"{len(fails)} AU PICAT"))
 sys.exit(1 if fails else 0)
