@@ -552,10 +552,12 @@ def process(path: str, decl: str = "", make_pdf: bool = True, option: int = 0) -
 
 def verify_signed(path: str, decl: str) -> dict:
     """Verifică PDF-ul semnat cu DUKIntegrator (structură, atașament, semnătură, XML, metadate față de XML).
-    Pe PDF-urile inteligente salvate din Adobe, comparația PDF–XML poate da diferențe false. EXCEPȚIE:
-    „Tipul declaratiei (D112) nu corespunde cu cel din PDF ()”, cu parantezele goale, e reală: formularul nu are
-    versiunea (universalCode) în date, iar ANAF îl respinge („Versiunea formularului nu este corecta”).
-    Vezi bin/xfaversion.py; semnarea din aplicație o completează."""
+    „Tipul declaratiei (D112) nu corespunde cu cel din PDF ()”, cu parantezele goale, are două cauze, pe care le
+    deosebim citind datele formularului:
+    - formularul nu are versiunea (universalCode) în date: ANAF îl respinge („Versiunea formularului nu este corecta”);
+    - versiunea e acolo, dar datele au un câmp gol `<cifS/>` (Adobe îl scrie la salvare): după semnare validatorul
+      nu mai citește datele (dă și „Eroare structura PDF” și diferențe la an, luna, sumaControl).
+    Semnarea din aplicație le rezolvă pe amândouă (bin/xfaversion.py)."""
     src = Path(path)
     if not src.is_file():
         raise AnafError("Fișierul nu mai există.")
@@ -579,12 +581,22 @@ def verify_signed(path: str, decl: str) -> dict:
         return {"ok": True, "status": "unsupported", "lines": problems,
                 "note": "Validatorul ANAF de pe calculator nu poate verifica semnăturile făcute cu acest tip de cheie (ECDSA, ca la buletinul "
                         "electronic). Semnătura e pusă corect, dar nu putem confirma de aici că ANAF o primește."}
-    no_version = any(ln.startswith("Tipul declaratiei") and ln.rstrip().endswith("()") for ln in problems)
+    empty_type = any(ln.startswith("Tipul declaratiei") and ln.rstrip().endswith("()") for ln in problems)
     if sig_err or problems or unsigned:
+        note = "Validatorul ANAF a găsit probleme la PDF-ul semnat."
+        if empty_type:
+            import xfaversion
+            seen = xfaversion.inspect(str(src)) or {}
+            if seen.get("version") and seen.get("empty"):
+                note = (f"Formularul are versiunea în date ({seen['version']}). Erorile vin dintr-un câmp gol (cifS) "
+                        "pe care Adobe îl scrie la salvare: după semnare, validatorul de pe calculator nu mai citește "
+                        "datele formularului. Ca să iasă fără erori, semnează în aplicație originalul nesemnat: "
+                        "aplicația scoate câmpul gol înainte de semnare.")
+            elif not seen.get("version"):
+                note = ("Formularul nu are versiunea în date (universalCode), deci ANAF îl respinge. Semnează din nou "
+                        "originalul nesemnat: aplicația completează versiunea, ca la validarea în Adobe.")
         return {"ok": True, "status": "errors", "lines": ([sig_err] if sig_err else []) + problems + (["PDF-ul nu este semnat."] if unsigned else []),
-                "note": ("Formularul nu are versiunea în date (universalCode), deci ANAF îl respinge. Semnează din nou "
-                         "originalul nesemnat: aplicația completează versiunea, ca la validarea în Adobe.")
-                if no_version else "Validatorul ANAF a găsit probleme la PDF-ul semnat."}
+                "note": note}
     return {"ok": True, "status": "ok", "lines": [],
             "note": "Validatorul ANAF a verificat și PDF-ul semnat: structura, XML-ul atașat și semnătura sunt în regulă."}
 

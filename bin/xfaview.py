@@ -73,7 +73,7 @@ def needs(doc) -> bool:
     return doc.xref_get_key(doc.pdf_catalog(), "NeedsRendering")[1] == "true" or placeholder(doc)
 
 
-RENDER_VERSION = 11  # crește la orice schimbare a desenării, ca PDF-urile de vizualizare vechi să fie refăcute
+RENDER_VERSION = 12  # crește la orice schimbare a desenării, ca PDF-urile de vizualizare vechi să fie refăcute
 
 
 def _key(path: Path) -> str:

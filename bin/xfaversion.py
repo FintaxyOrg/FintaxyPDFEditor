@@ -7,6 +7,13 @@ Așa s-a întâmplat la un D112 din SAGA Web, semnat aici, pe 25.11.2026. PDF-ur
 fără Adobe, deci nu au câmpul. Validatorul ANAF de pe calculator (DUKIntegrator -v pe PDF) arată același lucru:
 „Tipul declaratiei (D112) nu corespunde cu cel din PDF ()”.
 
+Tot înainte de semnare se scot câmpurile GOALE care strică PDF-ul semnat: `<cifS/>` (CIF-ul succesorului), pe care
+Adobe îl scrie gol în orice formular salvat (D300 în Antet, D112 în sfmIdentif). Nesemnat, PDF-ul trece validatorul
+ANAF; după orice semnătură, validatorul nu mai citește datele: „Eroare structura PDF”, „Exista diferente la
+urmatoarele campuri: an, luna, sumaControl” și „Tipul declaratiei (D300) nu corespunde cu cel din PDF ()”, deși
+versiunea e acolo. Așa a pățit un D300 trecut prin VALIDARE în Adobe și semnat (CROC TEHNIC 11.2026, 17.12.2026).
+Fără câmpul gol, același PDF semnat trece validatorul. Un câmp gol nu spune nimic, deci declarația rămâne aceeași.
+
 Valoarea e cea pe care o scrie formularul însuși: cea mai nouă dintre atribuirile `universalCode.rawValue="…"` din
 scripturile lui. La D112 e A7.2.4, deși valoarea implicită a câmpului e A7.2.5; ANAF a primit A7.2.4. Dacă scripturile
 nu o scriu (D300), se ia valoarea implicită a câmpului. Câmpul se adaugă doar când lipsește sau e gol; restul datelor
@@ -17,6 +24,19 @@ import re
 import xml.etree.ElementTree as ET
 
 FIELD = "universalCode"
+EMPTY_FIELDS = ("cifS",)  # câmpuri goale care strică PDF-ul semnat la validatorul ANAF (vezi sus)
+_EMPTY = re.compile(rb"<(?:" + b"|".join(f.encode() for f in EMPTY_FIELDS) + rb")\s*(?:/>|>\s*</(?:"
+                    + b"|".join(f.encode() for f in EMPTY_FIELDS) + rb")\s*>)")
+
+
+def empty_fields(datasets: bytes) -> int:
+    """Câte câmpuri goale de scos are în date (`<cifS/>`)."""
+    return len(_EMPTY.findall(datasets))
+
+
+def drop_empty(datasets: bytes) -> bytes:
+    """Datele fără câmpurile goale știute; restul rămâne octet cu octet la fel."""
+    return _EMPTY.sub(b"", datasets)
 _ASSIGN = re.compile(r"\buniversalCode\s*\.\s*rawValue\s*=\s*[\"']([^\"']+)[\"']")
 
 
@@ -158,6 +178,28 @@ def needed(path: str) -> dict | None:
         return None
 
 
+def inspect(path: str) -> dict | None:
+    """Pentru explicarea erorilor validatorului pe un PDF (semnat sau nu): {"version": valoarea din date ("" = lipsă),
+    "empty": câte câmpuri goale de felul `<cifS/>`}. None: nu e un formular ANAF citibil."""
+    from pyhanko.pdf_utils.reader import PdfFileReader
+    try:
+        with open(path, "rb") as f:
+            root = PdfFileReader(f, strict=False).root
+            af = root.get("/AcroForm")
+            arr = af.get_object().get("/XFA") if af is not None else None
+            if arr is None or not hasattr(arr.get_object(), "__len__"):
+                return None
+            arr = arr.get_object()
+            streams = {name: arr[i].get_object() for name, i in _packets(arr)}
+            want = expected(streams["template"].data) if "template" in streams else None
+            if not want or "datasets" not in streams:
+                return None
+            data = streams["datasets"].data
+            return {"version": current(data, want["path"]) or "", "empty": empty_fields(data)}
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def _signed(af) -> bool:
     """Are deja o semnătură? Atunci datele nu se mai ating: o schimbare după semnare ar strica semnătura existentă."""
     stack = list(af.get("/Fields") or [])
@@ -169,7 +211,9 @@ def _signed(af) -> bool:
     return False
 
 
-def _needed_in(root) -> dict | None:
+def _plan(root) -> dict | None:
+    """Ce e de făcut înainte de semnare: {"version": {"path", "value"} sau None, "empty": câte câmpuri goale}.
+    None: nu e un formular XFA nesemnat, sau nu e nimic de făcut."""
     af = root.get("/AcroForm")
     if af is None:
         return None
@@ -183,33 +227,45 @@ def _needed_in(root) -> dict | None:
     streams = {name: arr[i].get_object() for name, i in _packets(arr)}
     if "template" not in streams or "datasets" not in streams:
         return None
+    data = streams["datasets"].data
     want = expected(streams["template"].data)
-    if not want:
+    have = current(data, want["path"]) if want else None
+    version = want if want and have == "" else None
+    empty = empty_fields(data) if want else 0  # doar la formularele ANAF (cu versiune în șablon)
+    if not version and not empty:
         return None
-    have = current(streams["datasets"].data, want["path"])
-    if have is None or have:
-        return None
-    return want
+    return {"version": version, "empty": empty}
+
+
+def _needed_in(root) -> dict | None:
+    plan = _plan(root)
+    return plan["version"] if plan else None
 
 
 def fix(w) -> str | None:
-    """În scriitorul incremental pyHanko `w` (înaintea semnăturii): completează versiunea formularului dacă lipsește.
-    Întoarce valoarea pusă sau None (nu era nevoie / nu e formular ANAF)."""
+    """În scriitorul incremental pyHanko `w` (înaintea semnăturii): completează versiunea formularului dacă lipsește
+    și scoate câmpurile goale care strică PDF-ul semnat (`<cifS/>`). Întoarce versiunea pusă sau None."""
     from pyhanko.pdf_utils import generic
 
     try:
-        want = _needed_in(w.root)
+        plan = _plan(w.root)
     except Exception:  # noqa: BLE001
         return None
-    if not want:
+    if not plan:
         return None
+    want = plan["version"]
     af_ref = w.root.raw_get("/AcroForm")
     af = af_ref.get_object()
     xfa_ref = af.raw_get("/XFA")
     arr = xfa_ref.get_object()
     idx = next(i for name, i in _packets(arr) if name == "datasets")
     old = arr[idx].get_object()
-    new = generic.StreamObject(stream_data=add(old.data, want["path"], want["value"]))
+    data = old.data
+    if want:
+        data = add(data, want["path"], want["value"])
+    if plan["empty"]:
+        data = drop_empty(data)
+    new = generic.StreamObject(stream_data=data)
     new.compress()
     arr[idx] = w.add_object(new)
     if isinstance(xfa_ref, generic.IndirectObject):
@@ -218,4 +274,4 @@ def fix(w) -> str | None:
         w.mark_update(af_ref)
     else:
         w.update_root()
-    return want["value"]
+    return want["value"] if want else None

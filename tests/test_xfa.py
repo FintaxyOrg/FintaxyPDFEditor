@@ -186,6 +186,27 @@ def main():
         import xfainit
         check("starea fără checksum (PDF-urile SAGA Web, formularul gol ANAF) nu ascunde nimic",
               xfainit._saved(FORM_STATE.replace(' checksum="abc"', "").encode()) == {} and xfainit._saved(FORM_STATE.encode()))
+        # D300: VALIDARE apelează blochez(), care scrie „FORMULAR VALIDAT” și ascunde butonul VALIDEAZA; PDF-urile din
+        # conector au datele validate, dar nu și starea salvată de Adobe: butonul verde rămânea vizibil (17.12.2026)
+        tpl_v = ('<template xmlns="http://www.xfa.org/schema/xfa-template/2.8/"><subform name="form1">'
+                 '<subform name="Antet"><subform name="IdDoc"><field name="formValid"/></subform></subform>'
+                 '<subform name="btnDoc"><field name="btnValid"/><field name="btnList" presence="hidden"/></subform>'
+                 '<variables><script name="v" contentType="application/x-javascript">'
+                 'function blochez() { if (1) { var s = "}"; } btnDoc.btnValid.presence = "hidden"; '
+                 'btnDoc.btnList.presence = "visible"; Antet.IdDoc.formValid.rawValue = "FORMULAR VALIDAT"; }\n'
+                 'function deblochez() { Antet.IdDoc.formValid.rawValue = "FORMULAR NEVALIDAT"; '
+                 'btnDoc.btnValid.presence = "visible"; btnDoc.btnList.presence = "hidden"; }'
+                 '</script></variables></subform></template>').encode()
+        ds_v = lambda v: ('<xfa:datasets xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/"><xfa:data><form1><Antet><IdDoc>'
+                          f'<formValid>{v}</formValid></IdDoc></Antet></form1></xfa:data></xfa:datasets>').encode()
+        got_v = xfainit._validated(tpl_v, ds_v("FORMULAR VALIDAT"), "form1")
+        check("formular validat (datele spun FORMULAR VALIDAT): butonul VALIDEAZA ascuns, LISTARE vizibil, ca după VALIDARE",
+              got_v == {"form1.btnDoc.btnValid": "hidden", "form1.btnDoc.btnList": "visible"}, got_v)
+        got_n = xfainit._validated(tpl_v, ds_v("FORMULAR NEVALIDAT"), "form1")
+        check("nevalidat: butoanele rămân ca în șablon", got_n == {"form1.btnDoc.btnValid": "visible", "form1.btnDoc.btnList": "hidden"}, got_n)
+        check("fără stare în date: nu se schimbă nimic", xfainit._validated(tpl_v, ds_v(""), "form1") == {})
+        todo_v = xfainit.presence(tpl_v, ds_v("FORMULAR VALIDAT"))
+        check("se aplică în șablonul de desenat", sorted(v for v, _ in todo_v.values()) == ["hidden", "visible"], todo_v)
     check("a doua cerere vine din cache", xfaview.preview(xfa) == pv)
 
     print("== tipărirea, ca din Adobe ==")
