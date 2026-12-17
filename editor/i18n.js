@@ -101,6 +101,8 @@ const EN = {
   'Selectează și mută (V)': 'Select and move (V)', 'Semnătură (S)': 'Signature (S)', 'Adaugă text (T)': 'Add text (T)',
   'Editează textul din PDF (E)': 'Edit PDF text (E)', 'Toate uneltele PDF': 'All PDF tools', 'Salvează': 'Save', 'Se salvează…': 'Saving…',
   'Salvează ca…': 'Save as…',
+  'Șterge semnătura': 'Clear signature', 'Deschide semnatul': 'Open the signed file', 'Verific certificatul cu care s-a semnat…': 'Checking the certificate it was signed with…',
+  'Nu găsesc semnătura asta în PDF.': 'This signature is not in the PDF.',
   'Actualizează': 'Update', 'Actualizat la': 'Updated to', 'Actualizează oricum': 'Update anyway',
   'Versiunea nouă se instalează singură la închidere. Click: acum.': 'The new version installs itself when you close the app. Click: now.',
   'Închide și celelalte ferestre PDF Sign. Apoi se actualizează.': 'Close the other PDF Sign windows too. Then it updates.',
@@ -412,6 +414,11 @@ const EN = {
 
 // Texte cu valori în ele: [tipar, înlocuire]. Tiparele sunt cât mai precise, ca să nu prindă textul scris de om.
 const PATTERNS = [
+  [/^Semnat de (.+) · clic dreapta pentru opțiuni$/, 'Signed by $1 · right-click for options'],
+  [/^Șterge semnătura: (.+)$/, 'Clear signature: $1'],
+  [/^Semnătura lui (.+) e ștearsă în copia (.+)\.$/, "$1's signature is cleared in the copy $2."],
+  [/^Semnătura e a lui (.+)\. O poți șterge doar cu certificatul cu care s-a semnat: conectează stick-ul, tokenul sau buletinul lui\.$/, 'The signature belongs to $1. You can only clear it with the certificate it was signed with: connect their stick, token or ID card.'],
+  [/^După ea mai e semnătura lui (.+)\. Șterge-o întâi pe aceea, altfel s-ar strica\.$/, 'It is followed by the signature of $1. Clear that one first, otherwise it would break.'],
   [/^Validez (\S+) cu validatorul ANAF…$/, 'Validating $1 with the ANAF validator…'],
   [/^Se aduce validatorul (\S+) de la ANAF…$/, 'Fetching the $1 validator from ANAF…'],
   [/^Se descarcă (?:validatorul (\S+)|programul de validare)… (\d+) din (\d+) MB$/, (m, c, a, b2) => `Downloading ${c ? 'the ' + c + ' validator' : 'the validation program'}… ${a} of ${b2} MB`],

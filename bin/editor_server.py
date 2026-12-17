@@ -146,18 +146,32 @@ def xfa_prepare(path: str) -> str:
     return xfaprep.kind(path)
 
 
-def xfa_sigfields(doc, path: str = "") -> list:
-    """Casetele de semnătură nesemnate ale formularului, cu locul lor pe pagina desenată (pagina de la 1, origine sus-stânga)."""
+def xfa_sigfields(doc, path: str = "", want_signed: bool = False) -> list:
+    """Casetele de semnătură ale formularului (nesemnate; cu want_signed, cele semnate), cu locul lor pe pagina
+    desenată (pagina de la 1, origine sus-stânga)."""
     import xfasign
     import xfaview
     signed = {f["name"] for f in fx_sign.signature_fields(doc) if f["signed"]}
     boxes = xfaview.signature_boxes(path) if path else []
     out = []
     for i, f in enumerate(xfasign.fields(doc)):
-        if f["name"] not in signed:
+        if (f["name"] in signed) == want_signed:
             b = boxes[i] if i < len(boxes) else None
             out.append({**f, **({"page": b["page"] + 1, "view": [b["x0"], b["y0"], b["x1"], b["y1"]]} if b else {})})
     return out
+
+
+def signed_boxes(doc, path: str, xfa_view: bool) -> list:
+    if not fx_sign.is_signed(doc):
+        return []
+    import unsign
+    try:
+        who = {s["field"]: s["name"] for s in unsign.signatures(path)}
+    except Exception:
+        return []
+    boxes = xfa_sigfields(doc, path, want_signed=True) if xfa_view else [f for f in fx_sign.signature_fields(doc) if f["signed"]]
+    return [{"field": b["name"], "name": who.get(b["name"], ""), "page": b.get("page"), "box": b.get("view") or b.get("rect"),
+             "visible": bool(b.get("view")) or bool(b.get("visible"))} for b in boxes if b["name"] in who]
 
 
 def md_source(path: str):
@@ -188,6 +202,8 @@ def doc_info(path: str) -> dict:
             "sigfields": fx_sign.signature_fields(doc),
             # Formular XFA dinamic: casetele de semnătură din formular (semnătura vizibilă, ca în Acrobat), nesemnate.
             "xfaSigfields": xfa_sigfields(doc, path) if view is not doc else [],
+            # semnăturile puse, cu cine a semnat: clic dreapta pe ele = „Șterge semnătura” (bin/unsign.py)
+            "signatures": signed_boxes(doc, path, view is not doc),
             # D300 inteligent nevalidat, fără XML (scos din SAGA Web): se poate valida aici, ca în Adobe
             "xfaPrepare": xfa_prepare(path) if view is not doc else "",
             # Formularele XFA (ANAF) se completează în programul lor: Adobe citește datele din XFA, nu din câmpuri.
@@ -1228,6 +1244,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if res.get("out") and res.get("kind") in ("pdf", "file", "folder"):
                     event("tool", source=b.get("path") or "", out=res["out"], tool=b.get("label") or b["tool"], kind=res["kind"])
                 return self.json(res)
+            if path == "/api/unsign":            # „Șterge semnătura”: doar a ta (certificatul ei conectat), doar ultima
+                import unsign
+                have = unsign.held()  # cardurile se citesc fără LOCK: pot dura câteva secunde
+                with LOCK:
+                    try:
+                        res = unsign.clear(b["path"], b.get("field") or "", have)
+                    except unsign.Refused as err:
+                        return self.json({"ok": False, "error": str(err), "refused": True})
+                event("tool", source=b["path"], out=res["out"], tool="Șterge semnătura", kind="pdf")
+                return self.json({"ok": True, **res})
             if path == "/api/certsign":
                 # Un fișier sau mai multe (semnarea în bloc), cu o singură deschidere a cheii: PIN-ul o dată.
                 import certsign
