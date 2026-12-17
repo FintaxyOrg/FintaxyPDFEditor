@@ -107,6 +107,68 @@ def _saved(form_packet: bytes | None) -> dict:
     return found
 
 
+_FUNC = re.compile(r"\bfunction\s+\w+\s*\([^)]*\)\s*\{")
+_STATUS = re.compile(r"([\w.]+)\.rawValue\s*=\s*\"([^\"]*VALIDAT[^\"]*)\"")
+_SET_PRESENCE = re.compile(r"([\w.]+)\.presence\s*=\s*\"(\w+)\"")
+
+
+def _bodies(code: str):
+    """Corpurile funcțiilor dintr-un script (acolada de închidere găsită numărând acoladele, peste șiruri)."""
+    for m in _FUNC.finditer(code):
+        depth, i, quote = 1, m.end(), ""
+        while i < len(code) and depth:
+            ch = code[i]
+            if quote:
+                if ch == "\\":
+                    i += 1
+                elif ch == quote:
+                    quote = ""
+            elif ch in "\"'":
+                quote = ch
+            elif ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+            i += 1
+        yield code[m.end():i - 1]
+
+
+def _validated(template: bytes, datasets: bytes, name: str) -> dict:
+    """Ce arată și ce ascunde formularul după VALIDARE, când datele spun deja că e validat.
+    D300: VALIDARE apelează funcția formularului blochez(), care scrie „FORMULAR VALIDAT”, ascunde butonul
+    VALIDEAZA FORMULARUL și arată LISTARE, DEBLOCARE, ZIP. Adobe ține minte prezența doar în starea salvată
+    (pachetul „form”, cu checksum), pe care PDF-urile din conector / SAGA Web nu o au: butonul verde rămânea
+    vizibil peste „FORMULAR VALIDAT” și îi încurca pe colegi (17.12.2026). Aici: funcția care scrie în câmpul de
+    stare exact textul din date (…VALIDAT) își aplică atribuirile `….presence = "…"`. {calea de nume: prezența}"""
+    import html
+    import xfaversion
+    out: dict = {}
+    try:
+        root = ET.fromstring(template)
+    except ET.ParseError:
+        return out
+    for script in root.iter():
+        if _local(script.tag) != "script":
+            continue
+        code = html.unescape("".join(script.itertext()))
+        if "VALIDAT" not in code:
+            continue
+        for body in _bodies(code):
+            for spath, literal in _STATUS.findall(body):
+                parts = [p for p in spath.split(".") if p]
+                if parts and parts[0] == name:
+                    parts = parts[1:]
+                if not parts or xfaversion.current(datasets, [name] + parts) != literal:
+                    continue
+                for target, value in _SET_PRESENCE.findall(body):
+                    t = [p for p in target.split(".") if p]
+                    if t and t[0] == name:
+                        t = t[1:]
+                    if t and value in PRESENCE:
+                        out[".".join([name] + t)] = value
+    return out
+
+
 def presence(template: bytes, datasets: bytes, form_packet: bytes | None = None) -> dict:
     """{al câtelea element e în șablon (ordinea documentului): (prezența de pus, cea din șablon)}, doar unde se poate
     pune în șablon: un singur element cu acel nume, aceeași prezență la toate exemplarele lui.
@@ -141,15 +203,16 @@ def presence(template: bytes, datasets: bytes, form_packet: bytes | None = None)
             put(path, values)
     except ET.ParseError:
         pass
-    if not inits:
-        return found
-    data = next((x for x in ET.fromstring(datasets).iter() if _local(x.tag) == "data"), None)
-    top = next((x for x in data if _local(x.tag) == name), None) if data is not None else None
-    if top is None:
-        return found
-    run = xfascript.run(template, xfascript._tree(top), _expression(inits), timeout=60)
-    for path, values in run.presence.items():
-        put(path, values)
+    if inits:
+        data = next((x for x in ET.fromstring(datasets).iter() if _local(x.tag) == "data"), None)
+        top = next((x for x in data if _local(x.tag) == name), None) if data is not None else None
+        if top is not None:
+            run = xfascript.run(template, xfascript._tree(top), _expression(inits), timeout=60)
+            for path, values in run.presence.items():
+                put(path, values)
+    # ultima, ca la Adobe: VALIDARE e ce a făcut omul după deschidere
+    for path, value in _validated(template, datasets, name).items():
+        put(path, [value])
     return found
 
 

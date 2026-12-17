@@ -107,6 +107,12 @@ def main():
           and b'xfa:dataNode="dataGroup"' in got, got)
     check("date care nu sunt ale formularului: nu se ating", xfaversion.current(b"<x/>", e["path"]) is None)
 
+    print("== câmpurile goale care strică PDF-ul semnat (cifS) ==")
+    raw_c = b"<Antet><cifS/><cif>1</cif><cifS></cifS><x><cifS\n/></x></Antet><cifS>RO123</cifS>"
+    check("se găsesc doar cele goale", xfaversion.empty_fields(raw_c) == 3, xfaversion.empty_fields(raw_c))
+    check("se scot doar cele goale, restul octet cu octet la fel",
+          xfaversion.drop_empty(raw_c) == b"<Antet><cif>1</cif><x></x></Antet><cifS>RO123</cifS>", xfaversion.drop_empty(raw_c))
+
     print("== la semnare ==")
     import certsign
     from test_sign import validate
@@ -137,6 +143,32 @@ def main():
     res = certsign.sign_many("", [{"path": str(ok_pdf), "place": None}], "Test", "")
     check("formular validat în Adobe: datele rămân cum sunt", res[0].get("ok") and "form_version" not in res[0]
           and datasets_of(res[0]["out"]) == before, res[0])
+    # D300 trecut prin VALIDARE în Adobe și salvat: versiunea e acolo, dar Adobe a scris <cifS/> gol în Antet. Semnat,
+    # validatorul ANAF nu mai citea datele (CROC TEHNIC 11.2026, 17.12.2026); fără câmpul gol trece.
+    adobe = docs / "D300_adobe.pdf"
+    adobe_ds = D300_DATA.replace("<cifS/>", "<IdDoc><universalCode>D300_A12.0.2</universalCode>"
+                                 "<formValid>FORMULAR VALIDAT</formValid></IdDoc><cifS/><cif>12345678</cif>")
+    make_xfa(adobe, D300_TPL, adobe_ds)
+    check("formular salvat în Adobe cu <cifS/> gol: e ceva de făcut, dar nu versiunea",
+          xfaversion.needed(str(adobe)) is None and xfaversion.inspect(str(adobe)) == {"version": "D300_A12.0.2", "empty": 1},
+          (xfaversion.needed(str(adobe)), xfaversion.inspect(str(adobe))))
+    res = certsign.sign_many("", [{"path": str(adobe), "place": None}], "Test", "")
+    if check("se semnează", res[0].get("ok"), res[0].get("error", "")):
+        got = datasets_of(res[0]["out"])
+        check("în PDF-ul semnat <cifS/> gol a dispărut, restul datelor e același",
+              b"cifS" not in got and got == adobe_ds.replace("<cifS/>", "").encode(), got)
+        check("versiunea nu se schimbă și nu se raportează", "form_version" not in res[0]
+              and xfaversion.inspect(res[0]["out"]) == {"version": "D300_A12.0.2", "empty": 0}, res[0])
+        v = validate(Path(res[0]["out"]))
+        check("semnătura e validă și acoperă tot fișierul", len(v) == 1 and v[0][2] and v[0][3], v)
+    # D112 din SAGA fără versiune și cu <cifS/> gol în sfmIdentif: ambele, în aceeași actualizare
+    both = docs / "D112_cifs.pdf"
+    make_xfa(both, D112_TPL, D112_DATA.replace("<cif>12345678</cif>", "<cif>12345678</cif><cifS/>"))
+    res = certsign.sign_many("", [{"path": str(both), "place": None}], "Test", "")
+    if check("D112 fără versiune și cu <cifS/> gol se semnează", res[0].get("ok"), res[0].get("error", "")):
+        got = datasets_of(res[0]["out"])
+        check("versiunea completată și <cifS/> scos", res[0].get("form_version") == "D112_A7.2.4" and b"cifS" not in got
+              and xfaversion.current(got, e["path"]) == "D112_A7.2.4", got)
     res = certsign.sign_many("", [{"path": str(fx["doc"]), "place": None}], "Test", "")
     check("un PDF obișnuit se semnează ca înainte", res[0].get("ok") and "form_version" not in res[0], res[0])
 
@@ -149,6 +181,11 @@ def main():
         anaf._duk = lambda args, timeout=900: ("Validare fara erori fisier PDF\nTipul declaratiei (D112) nu corespunde cu cel din PDF ()\n")
         vr = anaf.verify_signed(str(fx["doc"]), "D112")
         check("„Tipul declaratiei … ()” = lipsește versiunea: spune cauza", vr["status"] == "errors" and "universalCode" in vr["note"], vr)
+        anaf._duk = lambda args, timeout=900: ("Eroare structura PDF\nTipul declaratiei (D300) nu corespunde cu cel din PDF ()\n")
+        (anaf.HOME / "lib" / "D300Validator.jar").write_bytes(b"PK")
+        vr = anaf.verify_signed(str(adobe), "D300")
+        check("„Tipul declaratiei … ()” cu versiunea prezentă și <cifS/> gol: spune cauza adevărată (nu universalCode)",
+              vr["status"] == "errors" and "cifS" in vr["note"] and "D300_A12.0.2" in vr["note"] and "nu are versiunea" not in vr["note"], vr)
         anaf._duk = lambda args, timeout=900: "Validare fara erori fisier PDF\nErori verificare valori PDF cu valori XML: an\n"
         vr = anaf.verify_signed(str(fx["doc"]), "D112")
         check("alte erori: mesajul obișnuit", vr["status"] == "errors" and "universalCode" not in vr["note"], vr)
