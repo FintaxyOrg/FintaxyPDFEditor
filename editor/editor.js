@@ -181,6 +181,7 @@ async function openDoc(path, page) {
   renderDocBar()
   refreshAttach()
   signTags()
+  signedTags()
   layout()
   dirty()
   await loadComments()
@@ -1610,6 +1611,61 @@ function signTags() {
     p.el.append(b)
   }
 }
+
+// Semnătura pusă: clic dreapta → „Șterge semnătura”, ca „Clear Signature” din Adobe. Serverul o șterge doar dacă
+// certificatul ei e conectat (e a ta) și dacă e ultima; rezultatul e o copie „_fara_semnatura”, originalul rămâne.
+function signedTags() {
+  for (const s of S.doc.signatures || []) {
+    const p = s.visible && s.box && S.pages[s.page - 1]
+    if (!p) continue
+    const [x0, y0, x1, y1] = s.box
+    const pc = (v, of) => `${(v / of * 100).toFixed(3)}%`
+    const b = h('div', { class: 'sigdone', title: tr(`Semnat de ${s.name} · clic dreapta pentru opțiuni`),
+      style: { left: pc(x0, p.w), top: pc(y0, p.h), width: pc(x1 - x0, p.w), height: pc(y1 - y0, p.h) } })
+    b.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); sigMenu(e, [s]) })
+    p.el.append(b)
+  }
+}
+function closeSigMenu() { document.querySelector('.sigmenu')?.remove() }
+function sigMenu(e, list) {
+  closeSigMenu()
+  const menu = h('div', { class: 'savemenu sigmenu', role: 'menu' },
+    ...list.map(s => {
+      const b = h('button', { type: 'button', role: 'menuitem' }, icon('x'),
+        h('span', {}, list.length > 1 ? tr(`Șterge semnătura: ${s.name}`) : tr('Șterge semnătura')))
+      b.addEventListener('click', () => { closeSigMenu(); clearSignature(s) })
+      return b
+    }))
+  document.body.append(menu)
+  const r = menu.getBoundingClientRect()
+  menu.style.left = `${Math.min(e.clientX, innerWidth - r.width - 8)}px`
+  menu.style.top = `${Math.min(e.clientY, innerHeight - r.height - 8)}px`
+  menu.querySelector('button')?.focus()
+  menu.addEventListener('keydown', k => { if (k.key === 'Escape') closeSigMenu() })
+}
+document.addEventListener('pointerdown', e => { if (!e.target.closest?.('.sigmenu')) closeSigMenu() })
+addEventListener('blur', closeSigMenu)
+async function clearSignature(s) {
+  const source = PATH
+  const wait = toast(tr('Verific certificatul cu care s-a semnat…'), { ms: 30000 })
+  try {
+    const r = await post('unsign', { path: PATH, field: s.field })
+    wait.remove()
+    await openDoc(r.out, S.cur)
+    toast(tr(`Semnătura lui ${r.name} e ștearsă în copia ${base(r.out)}.`), { ms: 9000, action: { label: tr('Deschide semnatul'), fn: () => openDoc(source, S.cur) } })
+  } catch (err) {
+    wait.remove()
+    toast(tr(err.message), { err: true, ms: 10000 })
+  }
+}
+// Semnătura invizibilă (fără casetă): clic dreapta oriunde pe pagină.
+document.addEventListener('contextmenu', e => {
+  if (!S.doc || !e.target.closest?.('#pages .page') || e.target.closest('.sigdone')) return
+  const hidden = (S.doc.signatures || []).filter(s => !(s.visible && s.box))
+  if (!hidden.length) return
+  e.preventDefault()
+  sigMenu(e, hidden.slice(-1))
+})
 
 function openCertSign(at) {
   if (!S.doc) return toast('Deschide întâi un PDF.')
