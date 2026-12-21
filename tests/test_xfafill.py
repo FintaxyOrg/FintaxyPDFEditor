@@ -54,6 +54,15 @@ def d700(**attrs) -> bytes:
             + " ".join(f'{k}="{v}"' for k, v in a.items()) + " />\n").encode("utf-8")
 
 
+def d700_rows(rows: list[str], **attrs) -> bytes:
+    """O declarație de mențiuni cu secțiunea E (impozite cu reținere la sursă), rândurile date, firmă de test."""
+    base = {"Bifa_B": "0", "Bifa_B7": None, "Bifa_7b": None, "CifAf_7b": None, "Per_7b": None, "Bifa_E": "1",
+            **{f"Bifa_B{i}": None for i in range(1, 9)}}
+    base.update(attrs)
+    head = d700(**base).decode("utf-8").replace(" />\n", ">")
+    return (head + "".join(rows) + "</D700>\n").encode("utf-8")
+
+
 def main():
     try:
         xfascript.node_binary()
@@ -147,6 +156,75 @@ def main():
             check("PDF-ul semnat: structura fără erori și metadatele = XML",
                   "Validare fara erori fisier PDF" in said and "corespund cu valorile din XML" in said, said[-600:])
 
+    print("\n== secțiunile cu rânduri (D700: impozite_E) ==")
+    loops = xfafill.loops(tpl)
+    e = [lp for lp in loops if lp.tag == "impozite_E"]
+    check("genXML: două bucle scriu <impozite_E> (impozite1_E 611/451/461, impozite2_E 625/473/474)",
+          [lp.group for lp in e] == ["form1.inf1_E.impozite1_E", "form1.inf1_E.impozite2_E"], [lp.group for lp in loops])
+    rmap = lambda lp, a: [(r.kind, r.field, r.row) for r in lp.rules[a]]  # noqa: E731
+    check("Imp_e din rând (imp1); Per_e, Data1_e, Data2_e din câmpul unic al grupei (inf1_E / inf1_E.gap1)",
+          rmap(e[0], "Imp_e") == [("value", "imp1", True)] and rmap(e[0], "Data2_e") == [("date", "form1.inf1_E.data2", False)]
+          and rmap(e[1], "Per_e") == [("value", "form1.inf1_E.gap1.Per_e", False)]
+          and rmap(e[1], "Data1_e") == [("date", "form1.inf1_E.gap1.data1", False)], [rmap(lp, "Data2_e") for lp in e])
+    g = next(lp for lp in loops if lp.tag == "sedii_G")
+    check("sedii_G: zona_g din bifele Rom/Str, adresa compusă (judet_g ...) nu se poate completa",
+          g.sub == ".sediu_G" and [(r.kind, r.field, r.const) for r in g.rules["zona_g"]][:2] == [("tick", "Bifa_Rom", "1"), ("tick", "Bifa_Str", "2")]
+          and {"judet_g", "localit_g", "strada_g"} <= g.bad, (g.rules.get("zona_g"), g.bad))
+
+    rx = d700_rows(['<impozite_E Imp_e="611" Data2_e="01.01.2027" />', '<impozite_E Imp_e="451" Data2_e="01.01.2027" />',
+                    '<impozite_E Imp_e="461" Data2_e="01.01.2027" />'])
+    made_e = xfafill.make(FORM, rx, "D700", today=DAY)
+    check("scoatere din evidență 611/451/461: valid, fără diferențe", made_e.pdf and not made_e.errors and not made_e.differences,
+          (made_e.errors, made_e.differences))
+    if made_e.xml:
+        got = ET.fromstring(made_e.xml.split("?>", 1)[1])
+        check("XML-ul formularului: cele trei rânduri, cu aceleași atribute",
+              [dict(c.attrib) for c in got] == [dict(c.attrib) for c in ET.fromstring(rx)], [dict(c.attrib) for c in got])
+        check("universalCode-ul scris de VALIDARE", made_e.universal_code == "D700_A1.0.0", made_e.universal_code)
+    if made_e.pdf:
+        ds_e = xfafill.parts(made_e.pdf)[1].decode("utf-8")
+        check("datele: trei exemplare impozite1_E, data scoaterii o dată, bifa grupei și nr. crt. calculate",
+              ds_e.count("<impozite1_E>") == 3 and ">611<" in ds_e and ">461<" in ds_e and "<data2>2027-01-01<" in ds_e
+              and "<bifa1>1</bifa1>" in ds_e and "<seq>3.</seq>" in ds_e, ds_e[ds_e.find("<inf1_E"):ds_e.find("</inf1_E")][:800])
+        with fitz.open(stream=made_e.pdf, filetype="pdf") as d:
+            check("D700.xml atașat = XML-ul formularului", d.embfile_get("D700.xml").decode() == made_e.xml)
+        e_pdf = folder / "D700_E_test.pdf"
+        e_pdf.write_bytes(made_e.pdf)
+        if LIVE:
+            import shutil
+
+            import anaf
+            r = anaf.process(str(e_pdf), "D700")
+            check("DUK D700: XML-ul atașat (cu rândurile) trece", r["status"] in ("ok", "warnings"), r.get("messages"))
+            work = anaf._workdir()
+            shutil.copyfile(e_pdf, work / "f.pdf")
+            said = anaf._duk(["-v", "D700", f"work/{work.name}/f.pdf", f"work/{work.name}/erori.txt"])
+            shutil.rmtree(work, ignore_errors=True)
+            check("DUK D700: PDF-ul fără erori și metadatele = XML (universalCode)",
+                  "Validare fara erori fisier PDF" in said and "corespund cu valorile din XML" in said, said[-600:])
+
+    both = xfafill.make(FORM, d700_rows(['<impozite_E Imp_e="611" Data2_e="01.01.2027" />',
+                                          '<impozite_E Imp_e="625" Per_e="01" Data1_e="01.02.2027" />',
+                                          '<impozite_E Imp_e="473" Per_e="01" Data1_e="01.02.2027" />']), "D700", today=DAY)
+    check("ambele grupe: fiecare rând în grupa a cărei listă îi are impozitul (ordinea din XML nu contează)",
+          both.pdf and not both.errors and not both.differences, (both.errors, both.differences))
+    split = xfafill.make(FORM, d700_rows(['<impozite_E Imp_e="611" Data2_e="01.01.2027" />',
+                                           '<impozite_E Imp_e="451" Data2_e="02.01.2027" />']), "D700", today=DAY)
+    check("date diferite în aceeași grupă (un singur câmp în formular): numite, fără PDF",
+          not split.pdf and "Data2_e" in split.errors[0] and "form1.inf1_E.data2" in split.errors[0], split.errors)
+    odd_imp = xfafill.make(FORM, d700_rows(['<impozite_E Imp_e="999" Data2_e="01.01.2027" />']), "D700", today=DAY)
+    check("un impozit care nu e în lista formularului: numit, fără PDF",
+          not odd_imp.pdf and "Imp_e=999" in odd_imp.errors[0], odd_imp.errors)
+    no_per = xfafill.make(FORM, d700_rows(['<impozite_E Imp_e="611" Data1_e="01.01.2027" />']), "D700", today=DAY)
+    check("luare în evidență fără perioadă: eroarea formularului (verif_E), fără PDF",
+          not no_per.pdf and any("Sectiunea  E(611,451,461)" in x for x in no_per.errors), no_per.errors)
+    sed = xfafill.make(FORM, d700_rows(['<sedii_G zona_g="1" den_g="X" judet_g="CJ" />'], Bifa_E="0"), "D700", today=DAY)
+    check("sediu cu adresă compusă: atributul numit, fără PDF", not sed.pdf and "judet_g" in sed.errors[0], sed.errors)
+    if made_e.xml:
+        miss = xfafill.compare(made_e.xml.replace('Imp_e="461"', 'Imp_e="452"'), ET.fromstring(rx))[0]
+        check("compare: un rând schimbat de formular e o diferență (lipsește și e scris doar de formular)",
+              len(miss) == 2 and "461" in miss[0] and "452" in miss[1], miss)
+
     print("\n== ce oprește formularul colorat ==")
     no_iv = xfafill.make(FORM, d700(Bifa_IV=None, Bifa_contab=None), "D700", today=DAY)
     check("fără cap. IV la DM cu DIF 010: erorile formularului, fără PDF",
@@ -158,7 +236,8 @@ def main():
     check("un atribut fără câmp de completat (adresă compusă) e numit, fără PDF",
           not odd.pdf and odd.errors and "adresaR" in odd.errors[0], odd.errors)
     rows = xfafill.make(FORM, xml.replace(b" />", b"><sediu nr=\"1\"/></D700>"), "D700", today=DAY)
-    check("secțiuni cu rânduri: refuzate deocamdată", not rows.pdf and "secțiuni" in rows.errors[0], rows.errors)
+    check("un element de rând pe care formularul nu-l are e numit, fără PDF",
+          not rows.pdf and "<sediu>" in rows.errors[0], rows.errors)
     check("compare: o valoare schimbată de formular e o diferență",
           xfafill.compare(made.xml.replace('CifAf_7b="100000"', 'CifAf_7b="9"'), ET.fromstring(xml))[0] == ["CifAf_7b: în XML '100000', formularul a scris '9'"])
 
