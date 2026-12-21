@@ -54,6 +54,17 @@ function instancesOf(t, scope) {
   return [ph];
 }
 
+// a new instance of a repeating subform: its data group right after the last one (as Adobe's instanceManager), the
+// scope attached first when the form's data did not have it yet (xfafill: the rows of a D700 section)
+function newInstance(t, sc) {
+  attach(sc);
+  const d = { n: t.n, t: "", c: [], parent: sc, g: true };
+  let at = -1;
+  sc.c.forEach((x, i) => { if (x.n === t.n && x.g) at = i; });
+  if (at < 0) sc.c.push(d); else sc.c.splice(at + 1, 0, d);
+  return d;
+}
+
 function attach(d) {
   if (!d.phantom) return;
   if (d.parent) { attach(d.parent); if (!d.parent.c.includes(d)) d.parent.c.push(d); }
@@ -109,9 +120,9 @@ function som(t, data, idx, parentSom) {
       const sc = parentSom ? parentSom._scope : null;
       return {
         get count() { return instancesOf(t, sc).filter((d) => !d.phantom).length || 1; },
-        addInstance() { const d = { n: t.n, t: "", c: [], parent: sc, g: true }; sc.c.push(d); return som(t, d, sc.c.filter((x) => x.n === t.n).length - 1, parentSom); },
+        addInstance() { const d = newInstance(t, sc); return som(t, d, sc.c.filter((x) => x.n === t.n && x.g).length - 1, parentSom); },
         removeInstance(i) { const l = sc.c.filter((x) => x.n === t.n && x.g); const d = l[i]; if (d) sc.c.splice(sc.c.indexOf(d), 1); },
-        setInstances(n) { let l = sc.c.filter((x) => x.n === t.n && x.g); while (l.length > n) { sc.c.splice(sc.c.indexOf(l.pop()), 1); } while (l.length < n) { const d = { n: t.n, t: "", c: [], parent: sc, g: true }; sc.c.push(d); l.push(d); } },
+        setInstances(n) { let l = sc.c.filter((x) => x.n === t.n && x.g); while (l.length > n) { sc.c.splice(sc.c.indexOf(l.pop()), 1); } while (l.length < n) { l.push(newInstance(t, sc)); } },
       };
     },
     get _scope() { return transparent(t) ? (parentSom ? parentSom._scope : data) : data; },
