@@ -18,6 +18,9 @@ Valoarea e cea pe care o scrie formularul însuși: cea mai nouă dintre atribui
 scripturile lui. La D112 e A7.2.4, deși valoarea implicită a câmpului e A7.2.5; ANAF a primit A7.2.4. Dacă scripturile
 nu o scriu (D300), se ia valoarea implicită a câmpului. Câmpul se adaugă doar când lipsește sau e gol; restul datelor
 rămân octet cu octet la fel.
+
+Un grup poate apărea de mai multe ori în date. D101 are două `codF1`: primul gol, al doilea cu versiunea, și ANAF le
+primește așa. De aceea versiunea se caută în toate grupurile cu același nume și lipsește doar dacă nu e în niciunul.
 """
 import html
 import re
@@ -106,19 +109,30 @@ def _data_root(datasets: bytes, top: str):
     return next((c for c in data if _tag(c) == top), None)
 
 
+def _deepest(root, path: list) -> tuple:
+    """(nodurile, câte nume din cale sunt găsite), căutând în toate grupurile cu același nume, nu doar în primul."""
+    nodes, depth = [root], 1
+    for name in path[1:]:
+        below = [c for n in nodes for c in n if _tag(c) == name]
+        if not below:
+            break
+        nodes, depth = below, depth + 1
+    return nodes, depth
+
+
 def current(datasets: bytes, path: list) -> str | None:
-    """Valoarea din date (\"\" = câmp gol sau lipsă). None: datele nu sunt ale acestui formular."""
+    """Prima valoare completată din date (\"\" = câmp gol sau lipsă peste tot). None: datele nu sunt ale acestui
+    formular."""
     try:
         node = _data_root(datasets, path[0])
     except ET.ParseError:
         return None
     if node is None:
         return None
-    for name in path[1:]:
-        node = next((c for c in node if _tag(c) == name), None)
-        if node is None:
-            return ""
-    return (node.text or "").strip()
+    nodes, depth = _deepest(node, path)
+    if depth < len(path):
+        return ""
+    return next((v for v in ((n.text or "").strip() for n in nodes) if v), "")
 
 
 def add(datasets: bytes, path: list, value: str) -> bytes:
@@ -126,12 +140,7 @@ def add(datasets: bytes, path: list, value: str) -> bytes:
     node = _data_root(datasets, path[0])
     if node is None:
         raise ValueError("Datele formularului nu au grupul " + path[0])
-    depth = 1
-    for name in path[1:]:
-        nxt = next((c for c in node if _tag(c) == name), None)
-        if nxt is None:
-            break
-        node, depth = nxt, depth + 1
+    _, depth = _deepest(node, path)
     leaf = f"<{path[-1]}>{_esc(value)}</{path[-1]}>"
     if depth == len(path):  # câmpul există, dar e gol: <universalCode/> sau <universalCode></universalCode>
         pat = re.compile(rb"<" + path[-1].encode() + rb"\s*(/>|>\s*</" + path[-1].encode() + rb"\s*>)")

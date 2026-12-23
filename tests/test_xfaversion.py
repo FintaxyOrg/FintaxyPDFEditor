@@ -45,6 +45,16 @@ D300_TPL = TPL.format(
 D300_DATA = ('<xfa:datasets xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/"><xfa:data><form1><Antet>'
              '<cifS/></Antet></form1></xfa:data></xfa:datasets>')
 
+# ca D101: un singur codF1 în șablon, dar două în date (primul gol, al doilea cu versiunea); așa le primește ANAF
+D101_TPL = TPL.format(
+    '<subform name="form1"><subform name="codF1"><field name="universalCode"><ui/></field></subform>'
+    '<subform name="subform1"><field name="an_r"/></subform>'
+    '<field name="B_valid"><bind match="none"/><event activity="click"><script contentType="application/x-javascript">'
+    'form1.codF1.universalCode.rawValue="D101_A6.0.0";</script></event></field></subform>')
+D101_DATA = ('<xfa:datasets xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/"><xfa:data><form1><codF1 />'
+             '<subform1><an_r>2025</an_r></subform1><codF1><universalCode>D101_A6.0.0</universalCode></codF1>'
+             '</form1></xfa:data></xfa:datasets>')
+
 
 def check(name: str, ok, detail=""):
     print(("  ok    " if ok else "  FAIL  ") + name + (f"  [{str(detail)[:300]}]" if detail and not ok else ""), flush=True)
@@ -107,6 +117,31 @@ def main():
           and b'xfa:dataNode="dataGroup"' in got, got)
     check("date care nu sunt ale formularului: nu se ating", xfaversion.current(b"<x/>", e["path"]) is None)
 
+    print("== grup repetat în date (D101: codF1 gol + codF1 cu versiunea) ==")
+    e1 = xfaversion.expected(D101_TPL.encode())
+    check("D101: versiunea și locul ei", e1 == {"path": ["form1", "codF1", "universalCode"], "value": "D101_A6.0.0"}, e1)
+    check("versiunea se găsește în al doilea codF1", xfaversion.current(D101_DATA.encode(), e1["path"]) == "D101_A6.0.0")
+    full = "<codF1><universalCode>D101_A6.0.0</universalCode></codF1>"
+    swapped = D101_DATA.replace(full, "<codF1/>").replace("<codF1 />", full)
+    check("și când e în primul", xfaversion.current(swapped.encode(), e1["path"]) == "D101_A6.0.0")
+    first = D101_DATA.replace("<codF1 />", "<codF1><universalCode/></codF1>")
+    check("și când primul are câmpul gol", xfaversion.current(first.encode(), e1["path"]) == "D101_A6.0.0")
+    none1 = D101_DATA.replace(full, "").encode()
+    check("D101 fără versiune deloc: lipsește", xfaversion.current(none1, e1["path"]) == "")
+    got = xfaversion.add(none1, e1["path"], e1["value"])
+    check("se adaugă în codF1, restul rămâne la fel",
+          got == none1.replace(b"<codF1 />", full.replace("<codF1>", "<codF1 >").encode()) and xfaversion.current(got, e1["path"]) == "D101_A6.0.0", got)
+    hole = D101_DATA.replace(full, "<codF1><universalCode/></codF1>").encode()
+    check("câmpul gol din al doilea codF1 se completează acolo",
+          xfaversion.add(hole, e1["path"], e1["value"]) == D101_DATA.encode())
+    none2 = D101_DATA.replace(full, "<codF1/>").encode()
+    try:
+        got = xfaversion.add(none2, e1["path"], e1["value"])
+    except ValueError as err:
+        got = str(err)
+    check("două codF1 goale, fără versiune: nu ghicește", xfaversion.current(none2, e1["path"]) == ""
+          and isinstance(got, str) and "de mai multe ori" in got, got)
+
     print("== câmpurile goale care strică PDF-ul semnat (cifS) ==")
     raw_c = b"<Antet><cifS/><cif>1</cif><cifS></cifS><x><cifS\n/></x></Antet><cifS>RO123</cifS>"
     check("se găsesc doar cele goale", xfaversion.empty_fields(raw_c) == 3, xfaversion.empty_fields(raw_c))
@@ -143,6 +178,16 @@ def main():
     res = certsign.sign_many("", [{"path": str(ok_pdf), "place": None}], "Test", "")
     check("formular validat în Adobe: datele rămân cum sunt", res[0].get("ok") and "form_version" not in res[0]
           and datasets_of(res[0]["out"]) == before, res[0])
+    d101 = docs / "D101_conector.pdf"
+    make_xfa(d101, D101_TPL, D101_DATA)
+    check("D101 cu două codF1: nimic de adăugat", xfaversion.needed(str(d101)) is None
+          and xfaversion.inspect(str(d101)) == {"version": "D101_A6.0.0", "empty": 0}, xfaversion.inspect(str(d101)))
+    res = certsign.sign_many("", [{"path": str(d101), "place": None}], "Test", "")
+    if check("D101 cu două codF1 se semnează", res[0].get("ok"), res[0].get("error", "")):
+        check("datele rămân octet cu octet", "form_version" not in res[0]
+              and datasets_of(res[0]["out"]) == D101_DATA.encode(), res[0])
+        v = validate(Path(res[0]["out"]))
+        check("semnătura e validă și acoperă tot fișierul", len(v) == 1 and v[0][2] and v[0][3], v)
     # D300 trecut prin VALIDARE în Adobe și salvat: versiunea e acolo, dar Adobe a scris <cifS/> gol în Antet. Semnat,
     # validatorul ANAF nu mai citea datele (CROC TEHNIC 11.2026, 17.12.2026); fără câmpul gol trece.
     adobe = docs / "D300_adobe.pdf"
