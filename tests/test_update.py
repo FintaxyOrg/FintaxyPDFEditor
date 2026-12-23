@@ -178,6 +178,17 @@ def close_windows():
         time.sleep(3)
 
 
+def installer_done(folder: Path) -> bool:
+    """Așteaptă să se termine instalatorul pornit la închiderea aplicației, după proces, nu după un timp fix: pe un
+    calculator încărcat durează și câteva minute. Abia atunci sunt șterse resturile, scris jurnalul și eliberat kitul."""
+    ps = f"@(Get-Process -Name 'PDF-Sign-Setup-*' -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -like '{folder}\\*' }}).Count"
+
+    def none():
+        r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True)
+        return r.returncode == 0 and r.stdout.strip() == "0"
+    return bool(wait(none, 600, 1))
+
+
 def kit():
     dist = ROOT / "dist"
     want = (dist / "PDF Sign" / "version.txt").read_text().strip()
@@ -197,7 +208,9 @@ def kit():
 
     def old():
         (app / "version.txt").write_text("0.26.9\n")
-        shutil.rmtree(state, ignore_errors=True)
+        # aplicația abia închisă mai poate ține jurnalul deschis câteva secunde
+        if not wait(lambda: (shutil.rmtree(state, ignore_errors=True), not state.exists())[1], 120):
+            raise RuntimeError(f"Folderul de stare e încă folosit: {[x.name for x in state.rglob('*')][:20]}")
         state.mkdir()
         (state / "settings.json").write_text(json.dumps({"onboarded": "test", "lastVersion": "0.26.9"}), encoding="utf-8")
 
@@ -217,8 +230,8 @@ def kit():
         check("cât e deschisă, nu se schimbă nimic", version() == "0.26.9" and p.poll() is None)
         close_windows()
         check("aplicația se oprește", wait(lambda: p.poll() is not None, 60))
-        check("se instalează singură", wait(lambda: version() == want, 90), version())
-        time.sleep(3)
+        check("instalatorul termină", installer_done(state))
+        check("se instalează singură", version() == want, version())
         check("fără resturi lângă ea", not (app / "rest-vechi.txt").exists() and [x.name for x in app.parent.iterdir()] == [app.name],
               [x.name for x in app.parent.iterdir()])
         check("nu se redeschide de capul ei", not wait(lambda: api("info").get("ok"), 4))
@@ -236,34 +249,41 @@ def kit():
         close_windows()
         wait(lambda: p.poll() is not None, 60)
         p = launch()
-        time.sleep(50)
+        check("instalatorul renunță", installer_done(state))
         check("aplicația redeschisă nu e închisă", p.poll() is None and api("info").get("ok"))
         check("rămâne versiunea veche, întreagă", version() == "0.26.9" and (app / "_internal").is_dir())
-        check("motivul e în jurnal", "deschis" in (state / "update" / "install.log").read_text(encoding="utf-8", errors="replace"))
+        why = state / "update" / "install.log"
+        why = why.read_text(encoding="utf-8", errors="replace") if why.exists() else "fără jurnal"
+        check("motivul e în jurnal", "deschis" in why, why)
 
         print("== cap-coadă: „Actualizează acum” ==")
         r = wait(lambda: api("update/now", {"id": "x", "path": str(doc)}), 10)
         check("cererea e primită", bool(r and r.get("ok")), r)
         close_windows()
         wait(lambda: p.poll() is not None, 60)
-        check("se instalează", wait(lambda: version() == want, 90), version())
+        check("instalatorul termină și acum", installer_done(state))
+        check("se instalează", version() == want, version())
         check("se redeschide singură", wait(lambda: api("info").get("version") == want, 60))
         close_windows()
     finally:
-        close_windows()
+        # întâi aplicația, cu forța: închisă obișnuit după o eroare, ar porni încă o instalare
         ps = f"Get-Process -Name 'PDF Sign' -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -like '{app}\\*' }} | Stop-Process -Force"
         subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True)
+        close_windows()
+        installer_done(state)
         log = state / "app-log.txt"
         if log.exists():
             print("\n".join("      " + ln for ln in log.read_text(encoding="utf-8", errors="replace").splitlines() if "actualizare" in ln or "Error" in ln))
 
 
 if __name__ == "__main__":
-    units()
-    if "--kit" in sys.argv:
-        kit()
-    gh.shutdown()
-    shutil.rmtree(tmp, ignore_errors=True)
+    try:
+        units()
+        if "--kit" in sys.argv:
+            kit()
+    finally:
+        gh.shutdown()
+        wait(lambda: (shutil.rmtree(tmp, ignore_errors=True), not tmp.exists())[1], 60)
     if FAILED:
         print(f"{len(FAILED)} TESTE PICATE: {FAILED}")
         sys.exit(1)
