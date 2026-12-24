@@ -1,0 +1,1 @@
+{"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "When you mention a PDF file to the user, write its full absolute path (for example I:\\Shared drives\\...\\file.pdf), one per line, not just the file name: the pdf-sign mod shows Preview / Open / Sign buttons under every full PDF path. This applies to lists of PDFs too."}}

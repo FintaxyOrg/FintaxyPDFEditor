@@ -173,7 +173,7 @@ Ce nu pot verifica testele: PIN-ul adevărat al unui card (îl scrie doar omul, 
 
 ### Mod-ul pentru Claude Code
 
-Sub fiecare PDF pomenit în chat apar Preview / Deschide / Semnează, iar editorul se deschide în panoul lui Claude. Are nevoie de Python cu pachetele de mai sus (`pip install -r requirements.txt`). Se instalează din Claude Code:
+Sub fiecare PDF pomenit în chat apar Preview / Deschide / Semnează, iar editorul se deschide în panoul lui Claude. Are nevoie de Python 3.12 cu pachetele de mai sus (`py -3.12 -m pip install -r requirements.txt`); mod-ul îl găsește și când nu e în PATH (`hooks/python.ts`). Se instalează din Claude Code:
 
 ```
 /plugin install pdf-sign --marketplace FintaxyOrg/FintaxyPDFEditor
