@@ -165,12 +165,14 @@ def editor_tests():
     record(S, "formular: câmpurile și câmpul de semnătură sunt văzute", d.get("fields") == 3 and any(not f["signed"] for f in d.get("sigfields", [])), d)
     fields = get("fields", path=str(form), n=1)
     names = {f["name"]: f for f in fields}
+    record(S, "formular: câmpul ascuns nu apare pe pagină", set(names) == {"nume", "cui", "acord"}, list(names))
     items = [{"type": "field", "page": 1, "name": "nume", "value": "ȘTEFAN TEST SRL", **{k: names["nume"][k] for k in names["nume"] if k not in ("value",)}},
              {"type": "field", "page": 1, "name": "acord", "value": True, **{k: names["acord"][k] for k in names["acord"] if k not in ("value",)}}]
     r = post("save", path=str(form), items=items)
     if r.get("ok"):
         with fitz.open(r["out"]) as dd:
             vals = {w.field_name: w.field_value for w in dd[0].widgets()}
+        record(S, "formular: câmpul ascuns rămâne în PDF neschimbat", vals.get("universalCode") == "D212_WF1.0", vals)
         record(S, "formular: valorile completate sunt salvate (<nume>_editat.pdf)", vals.get("nume") == "ȘTEFAN TEST SRL" and vals.get("acord") not in (False, "Off", None)
                and Path(r["out"]).name == "form_editat.pdf", vals)
     else:
