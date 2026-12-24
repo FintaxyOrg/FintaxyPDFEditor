@@ -362,7 +362,27 @@ def local_tests():
     record(S, "Pagină web: adresă fără https = mesaj clar", not r.get("ok") and "https" in r.get("error", ""), r)
     (DOCS / "desen.pdf").unlink(missing_ok=True)
     r = local("fromoffice", "", "Orice fișier → PDF", files=[str(DOCS / "desen.svg")])
-    record(S, "Orice fișier → PDF (SVG, prin LibreOffice)", r.get("ok") and pages(DOCS / "desen.pdf") == 1, r)
+    if record(S, "Orice fișier → PDF: SVG", r.get("ok") and pages(DOCS / "desen.pdf") == 1, r):
+        with fitz.open(str(DOCS / "desen.pdf")) as d:
+            record(S, "SVG → PDF: pagina e cât desenul, textul rămâne text", "Test SVG" in d[0].get_text() and abs(d[0].rect.width - 225) < 2
+                   and abs(d[0].rect.height - 150) < 2 and max(abs(x - y) for x, y in zip(d[0].get_pixmap().pixel(200, 20), (234, 240, 255))) <= 2, (d[0].rect, d[0].get_text()))
+    odd = FOLDER / "work" / "diverse"
+    odd.mkdir(parents=True, exist_ok=True)
+    for x in odd.iterdir():
+        x.unlink()
+    (odd / "fara mărime & 'ghilimele'.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2000 1000"><circle cx="1900" cy="900" r="90" fill="red"/></svg>', encoding="utf-8")
+    (odd / "mm.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" width="210mm" height="297mm"><rect width="100%" height="100%" fill="#0a0"/></svg>', encoding="utf-8")
+    (odd / "rupt.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg"><rect', encoding="utf-8")
+    (odd / "poza.jpg").write_bytes((DOCS / "scan1.jpg").read_bytes())
+    (odd / "pagina.html").write_bytes((DOCS / "pagina.html").read_bytes())
+    r = local("fromoffice", "", "Orice fișier → PDF", files=[str(x) for x in sorted(odd.iterdir())])
+    made = {x.stem: x for x in odd.glob("*.pdf")}
+    record(S, "Orice fișier → PDF: SVG, poză și HTML deodată; cel stricat are mesajul lui", r.get("ok") and set(made) == {"fara mărime & 'ghilimele'", "mm", "poza", "pagina"}
+           and all(pages(x) == 1 for x in made.values()) and len(r.get("lines", [])) == 1 and "rupt.svg" in r["lines"][0] and "SVG" in r["lines"][0], r)
+    if len(made) == 4:
+        with fitz.open(str(made["fara mărime & 'ghilimele'"])) as a, fitz.open(str(made["mm"])) as b:
+            record(S, "SVG fără mărime sau în mm: desenul încape întreg", abs(a[0].rect.width - 1500) < 3 and a[0].get_pixmap().pixel(1425, 675)[0] > 250
+                   and abs(b[0].rect.width - 595) < 2 and abs(b[0].rect.height - 842) < 2, (a[0].rect, b[0].rect))
     del signed
 
 
