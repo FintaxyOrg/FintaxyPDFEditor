@@ -37,7 +37,7 @@ def pdf(path: Path, pages: int = 3, table: bool = False, blank_at: int = 0):
 
 
 def form_pdf(path: Path):
-    """Formular cu două câmpuri de text, o bifă și un câmp de semnătură gol (ca declarațiile)."""
+    """Formular cu două câmpuri de text, o bifă, un câmp de semnătură gol (ca declarațiile) și unul ascuns (ca D212)."""
     doc = fitz.open()
     page = doc.new_page(width=595, height=842)
     page.insert_text((60, 80), "Formular de test", fontsize=18, fontname="helv")
@@ -59,6 +59,13 @@ def form_pdf(path: Path):
     w.field_name = "Semnatura"
     w.rect = fitz.Rect(320, 700, 520, 770)
     page.add_widget(w)
+    w = fitz.Widget()
+    w.field_type = fitz.PDF_WIDGET_TYPE_TEXT
+    w.field_name = "universalCode"
+    w.rect = fitz.Rect(60, 60, 160, 82)
+    w.field_value = "D212_WF1.0"
+    page.add_widget(w)
+    doc.xref_set_key(page.annot_xrefs()[-1][0], "F", "6")  # Hidden + Print, ca în D212 făcut de formularul web ANAF
     doc.save(str(path))
     doc.close()
 

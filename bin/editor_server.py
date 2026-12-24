@@ -208,7 +208,8 @@ def doc_info(path: str) -> dict:
             "xfaPrepare": xfa_prepare(path) if view is not doc else "",
             # Formularele XFA (ANAF) se completează în programul lor: Adobe citește datele din XFA, nu din câmpuri.
             "xfa": xfa, "adobe": bool(xfa and has_adobe()), "fields": 0 if xfa else sum(1 for p in doc for w in p.widgets()
-                                                    if w.field_type in fx_sign.FIELD_KINDS and not w.field_flags & 1),
+                                                    if w.field_type in fx_sign.FIELD_KINDS and not w.field_flags & 1
+                                                    and not fx_sign.hidden_field(doc, w)),
             "attachments": attach.items(doc),
         }
 

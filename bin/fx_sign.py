@@ -116,12 +116,19 @@ FIELD_KINDS = {fitz.PDF_WIDGET_TYPE_TEXT: "text", fitz.PDF_WIDGET_TYPE_CHECKBOX:
                fitz.PDF_WIDGET_TYPE_LISTBOX: "list"}
 
 
+def hidden_field(doc, w) -> bool:
+    """Câmp ascuns pe ecran (marcajul /F: 2 = Hidden, 32 = NoView). D212 făcut de formularul web ANAF ține așa datele
+    tehnice (luna_r, cif, universalCode...), peste antet: nu se văd și nu se completează."""
+    kind, flags = doc.xref_get_key(w.xref, "F")
+    return kind == "int" and bool(int(flags) & (2 | 32))
+
+
 def form_fields(page) -> list:
-    """Câmpurile de completat de pe pagină, cu locul lor în pagina cum se vede."""
+    """Câmpurile de completat de pe pagină, cu locul lor în pagina cum se vede; cele ascunse nu intră."""
     items = []
     for w in page.widgets():
         kind = FIELD_KINDS.get(w.field_type)
-        if not kind:
+        if not kind or hidden_field(page.parent, w):
             continue
         r = w.rect * page.rotation_matrix
         it = {"xref": w.xref, "name": w.field_name or "", "label": w.field_label or "", "kind": kind,
