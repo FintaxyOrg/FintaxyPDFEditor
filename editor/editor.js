@@ -2523,9 +2523,19 @@ function heartbeat() {
   addEventListener('pagehide', () => navigator.sendBeacon(url('bye', {}), JSON.stringify({ id })))
 }
 
+// Versiunea care rulează în fereastra asta, jos în bara din stânga (un server pornit mai demult poate fi mai vechi decât
+// ce e instalat acum).
+function showVersion() {
+  const v = S.app.version
+  $('#ver').hidden = !v
+  $('#ver').textContent = v || ''
+  $('#ver').title = tr(`Versiunea PDF Sign: ${v}`)
+}
+
 ;(async () => {
   if (TOKEN) S.app = { ...S.app, ...(await api('info').catch(() => ({}))) }
   applyLang()
+  showVersion()
   initAssist({ h, $, api, post, url, toast, icon, tr, openDrawer, closeDrawer, openUpload, openDoc, state: S, path: () => S.doc?.path || PATH,
     reload: async msg => { if (!changed().length) { await openDoc(PATH, S.cur); toast(msg) } } })
   // Ghidul de la prima pornire (se poate sări; se redeschide din Ctrl+K → „Ghid de pornire”).

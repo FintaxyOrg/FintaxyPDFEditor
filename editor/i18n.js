@@ -494,6 +494,7 @@ const PATTERNS = [
   [/^pe pagina (\d+)\.$/, 'on page $1.'],
   [/^Formular cu (\d+) câmpuri$/, 'Form with $1 fields'],
   [/^Semnat electronic: /, 'Signed electronically: '],
+  [/^Versiunea PDF Sign: /, 'PDF Sign version: '],
   [/^Versiunea formularului completată: /, 'Form version filled in: '],
   [/^(\d+) din (\d+) semnate/, '$1 of $2 signed'],
   [/^Nu am putut citi câmpurile de pe pagina (\d+): /, "Couldn't read the fields on page $1: "],
