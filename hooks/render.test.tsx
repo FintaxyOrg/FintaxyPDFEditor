@@ -16,7 +16,10 @@ function stubs(on: On, seen: Seen, events: object[] = [], panelOk = true, keepAl
   })
   on('fs.stat', async ($, e) => (e.path === PDF ? { value: { kind: 'file', size: 1, mtimeMs: 0, isLink: false } } : { deny: 'ENOENT' }))
   on('fs.write', async () => ({ value: undefined }))
+  on('env.get', async () => ({ value: undefined }))
   on('process.run', async ($, e) => {
+    // căutarea Python-ului (hooks/python.ts): primul e bun
+    if (e.argv.includes('-c')) return { value: { exitCode: 0, stdout: 'FX:\r\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     seen.runs.push(e.argv)
     const cmd = e.argv[2]
     const value =

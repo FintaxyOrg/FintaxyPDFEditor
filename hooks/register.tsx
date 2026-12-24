@@ -3,6 +3,7 @@ import type { EngineInterface as Engine, Register, RenderElement, RenderInput } 
 
 import type { Card, Menu, MenuItem } from '../types'
 import { FLUENT } from './icons'
+import { python } from './python'
 
 // Sub fiecare PDF pomenit în chat: previzualizarea paginii și butoanele Deschide în panou, Semnează,
 // Explorer și More. Editorul (semnături, text, editarea textului, comentarii pentru Claude, uneltele
@@ -132,7 +133,7 @@ export const ZOOMS = [0.6, 0.8, 1, 1.25, 1.5, 2]
 const script = ($: Engine) => `${$.plugin.root}\\bin\\fx_sign.py`
 
 async function helper($: Engine, args: string[], timeoutMs = 60000): Promise<unknown> {
-  const r = await $.process.run(['python', script($), ...args], { timeoutMs, env: { PYTHONIOENCODING: 'utf-8' } })
+  const r = await $.process.run([...(await python($)), script($), ...args], { timeoutMs, env: { PYTHONIOENCODING: 'utf-8' } })
   const line = r.stdout.trim().split(/\r?\n/).pop() || ''
   try {
     return JSON.parse(line)
@@ -194,7 +195,7 @@ function ensureServer($: Engine): Promise<Server> {
       let ready = false
       let buf = ''
       try {
-        const child = $.process.spawn({ argv: ['python', '-u', script($), 'serve', ''], env: { PYTHONIOENCODING: 'utf-8' } })
+        const child = $.process.spawn({ argv: [...(await python($)), '-u', script($), 'serve', ''], env: { PYTHONIOENCODING: 'utf-8' } })
         for await (const { stream, text } of child) {
           if (stream !== 'stdout') {
             if (!ready) await log($, `server stderr: ${text.slice(0, 300)}`)
@@ -769,5 +770,5 @@ export const register: Register = on => {
   })
   // Butoanele apar doar sub căi întregi. Regula pentru Claude („scrie căile întregi”) nu mai e aici, în
   // prompt.compose: un mod inclus în Claude Code (cc-plugin-sec-default) rulează înaintea noastră și trimite
-  // evenimentul mai departe, peste noi. O dă hooks/session_context.py, hook SessionStart (din 0.24.1).
+  // evenimentul mai departe, peste noi. O dă hooks/session_context.json, hook SessionStart (din 0.24.1; fără Python din 0.30.6).
 }
