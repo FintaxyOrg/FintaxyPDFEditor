@@ -39,6 +39,25 @@ function Wait-App {
     throw 'PDF Sign e deschis; se instalează la următoarea închidere.'
 }
 
+function Enter-Install {
+    # Un singur instalator odată pe folderul aplicației: dacă omul redeschide aplicația cât se instalează și o închide
+    # iar, pornește încă unul, iar cele două și-ar șterge unul altuia fișierele din .nou și .vechi. Al doilea așteaptă;
+    # blocajul ține până iese procesul.
+    $name = 'Local\FintaxyPdfSign-' + ($dest.ToLowerInvariant() -replace '[^a-z0-9]+', '-')
+    if ($name.Length -gt 240) { $name = $name.Substring($name.Length - 240) -replace '^.{6}', 'Local\' }
+    $script:lock = New-Object Threading.Mutex($false, $name)
+    try { $mine = $script:lock.WaitOne(0) } catch [Threading.AbandonedMutexException] { $mine = $true }
+    if ($mine) { return }
+    'Se termină altă instalare PDF Sign; aștept.'
+    try { $mine = $script:lock.WaitOne(600000) } catch [Threading.AbandonedMutexException] { $mine = $true }
+    if (-not $mine) { throw 'Altă instalare PDF Sign e încă în curs. Încearcă din nou peste câteva minute.' }
+}
+
+function Get-Version($folder) {
+    $f = Join-Path $folder 'version.txt'
+    if (Test-Path -LiteralPath $f) { (Get-Content -LiteralPath $f -Raw).Trim() } else { '' }
+}
+
 function Move-Entry($from, $to) {
     # Antivirusul poate ține o clipă fișierele abia copiate: câteva încercări.
     for ($i = 0; ; $i++) {
@@ -83,24 +102,27 @@ if ($Uninstall) {
 }
 
 if ($portable) {
+    Enter-Install
+    # Cât am așteptat, celălalt instalator a pus deja versiunea asta.
+    if ($Auto -and (Test-Path -LiteralPath $exe) -and (Get-Version $here) -and (Get-Version $here) -eq (Get-Version $dest)) { "Deja instalat: $exe"; exit 0 }
     # Fișierele dintr-un zip descărcat au „Mark of the Web”: fără Unblock, Windows întreabă la fiecare pornire.
     Get-ChildItem -LiteralPath $here -Recurse -File | Unblock-File
     if ($here.TrimEnd('\') -ne $dest.TrimEnd('\')) {
         # Întâi copia întreagă alături, abia apoi schimbul: o instalare întreruptă lasă aplicația veche.
         $new = "$dest.nou"; $old = "$dest.vechi"
         foreach ($d in $new, $old) { if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force } }
-        New-Item -ItemType Directory -Force $new | Out-Null
-        Copy-Item -Path (Join-Path $here '*') -Destination $new -Recurse -Force
-        if ($Auto) { Wait-App } else { Stop-App }
-        try { Switch-App $new $old }
+        try {
+            New-Item -ItemType Directory -Force $new | Out-Null
+            Copy-Item -Path (Join-Path $here '*') -Destination $new -Recurse -Force
+            if ($Auto) { Wait-App } else { Stop-App }
+            Switch-App $new $old
+        }
         finally { Remove-Item -LiteralPath $new -Recurse -Force -ErrorAction SilentlyContinue }
         Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue
     }
     if ($env:FX_INSTALL_DIR) { "Instalat (test): $exe"; exit 0 }
     $icon = "`"$exe`",0"
-    $version = ''
-    $vf = Join-Path $dest 'version.txt'
-    if (Test-Path -LiteralPath $vf) { $version = (Get-Content -LiteralPath $vf -Raw).Trim() }
+    $version = Get-Version $dest
     # Apare în Setări > Aplicații, de unde se poate dezinstala.
     New-Item -Path $uninstallKey -Force | Out-Null
     foreach ($p in @{ DisplayName = 'PDF Sign (Fintaxy)'; Publisher = 'Fintaxy'; DisplayVersion = $version
