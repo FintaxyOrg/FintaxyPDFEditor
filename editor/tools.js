@@ -111,14 +111,14 @@ export const TOOLS = [
   { id: 'tovector', group: 'from', label: 'PDF → PS / EPS / XPS', endpoint: A + 'convert/pdf/vector', suffix: 'vector' },
 
   { id: 'fromoffice', group: 'to', label: 'Word, Excel, PowerPoint → PDF', local: 'fromoffice', noDoc: true, desc: 'Cu Microsoft Office sau LibreOffice (se instalează din aplicație).', fields: [{ name: 'files', type: 'files', kind: 'office', label: 'Fișierele', required: true }] },
-  { id: 'fromfile', group: 'to', label: 'Orice fișier → PDF (cu LibreOffice)', endpoint: A + 'convert/file/pdf', local: 'fromoffice', noDoc: true, desc: 'Orice document pe care îl deschide LibreOffice.', fields: [{ name: 'files', type: 'files', kind: 'any', label: 'Fișierele', required: true }] },
+  { id: 'fromfile', group: 'to', label: 'Orice fișier → PDF', endpoint: A + 'convert/file/pdf', local: 'fromoffice', noDoc: true, desc: 'Documente Office, desene SVG, poze, pagini HTML și orice deschide LibreOffice.', fields: [{ name: 'files', type: 'files', kind: 'any', label: 'Fișierele', required: true }] },
   { id: 'fromimg', group: 'to', label: 'Imagini → PDF', endpoint: A + 'convert/img/pdf', local: 'fromimg', noDoc: true, desc: 'Poze sau scanări, câte una pe pagină.', fields: [{ name: 'files', type: 'files', kind: 'image', label: 'Imaginile', required: true }, { name: 'page', type: 'select', label: 'Pagina', def: 'a4', options: [['a4', 'A4'], ['image', 'Cât imaginea']] }] },
   { id: 'fromhtml', group: 'to', label: 'HTML → PDF', endpoint: A + 'convert/html/pdf', local: 'fromweb', noDoc: true, fields: [{ name: 'files', type: 'files', kind: 'web', label: 'Fișierele HTML', required: true }] },
   { id: 'frommd', group: 'to', label: 'Markdown → PDF', endpoint: A + 'convert/markdown/pdf', local: 'fromweb', noDoc: true, fields: [{ name: 'files', type: 'files', kind: 'web', label: 'Fișierele Markdown', required: true }] },
   { id: 'fromurl', group: 'to', label: 'Pagină web (URL) → PDF', endpoint: A + 'convert/url/pdf', local: 'fromweb', noDoc: true, desc: 'Pagina e tipărită în PDF, lângă documentul deschis.', fields: [{ name: 'url', type: 'text', label: 'Adresa paginii', required: true, ph: 'https://…' }] },
   { id: 'fromemail', group: 'to', label: 'Email (EML / MSG) → PDF', endpoint: A + 'convert/eml/pdf', noDoc: true },
   { id: 'fromebook', group: 'to', label: 'eBook → PDF', endpoint: A + 'convert/ebook/pdf', noDoc: true },
-  { id: 'fromsvg', group: 'to', label: 'SVG → PDF', endpoint: A + 'convert/svg/pdf', noDoc: true },
+  { id: 'fromsvg', group: 'to', label: 'SVG → PDF', endpoint: A + 'convert/svg/pdf', local: 'fromoffice', noDoc: true, desc: 'Pagina e cât desenul.', fields: [{ name: 'files', type: 'files', kind: 'svg', label: 'Fișierele SVG', required: true }] },
 
   { id: 'formfields', group: 'forms', label: 'Vezi câmpurile', endpoint: A + 'form/fields' },
   { id: 'formfill', group: 'forms', label: 'Completează câmpurile', endpoint: A + 'form/fill', suffix: 'completat' },

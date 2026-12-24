@@ -8,6 +8,7 @@ import io
 import os
 import re
 import subprocess
+import threading
 from pathlib import Path
 
 import fitz
@@ -272,7 +273,7 @@ def to_images(path, f):
 
 
 def from_images(path, f):
-    """Imaginile alese, câte una pe pagină (A4, sau mărimea imaginii)."""
+    """Imaginile alese, câte una pe pagină (A4, sau mărimea imaginii); un TIFF cu mai multe pagini le dă pe toate."""
     imgs = [p for p in f.get("files") or [] if p]
     if not imgs:
         raise ValueError("Alege imaginile.")
@@ -280,13 +281,14 @@ def from_images(path, f):
     a4 = f.get("page") != "image"
     for p in imgs:
         with fitz.open(p) as img:
-            rect = img[0].rect
             pdf = fitz.open("pdf", img.convert_to_pdf())
-        if a4:
-            page = out.new_page(width=595.28, height=841.89) if rect.height >= rect.width else out.new_page(width=841.89, height=595.28)
-            page.show_pdf_page(page.rect + (24, 24, -24, -24), pdf, 0, keep_proportion=True)
-        else:
+        if not a4:
             out.insert_pdf(pdf)
+            continue
+        for k in range(len(pdf)):
+            rect = pdf[k].rect
+            page = out.new_page(width=595.28, height=841.89) if rect.height >= rect.width else out.new_page(width=841.89, height=595.28)
+            page.show_pdf_page(page.rect + (24, 24, -24, -24), pdf, k, keep_proportion=True)
     first = Path(imgs[0])
     return {"kind": "pdf", "out": str(save(out, free_name(first.parent, f"{first.stem}_pdf" if len(imgs) == 1 else "imagini", ".pdf")))}
 
@@ -317,10 +319,76 @@ class NeedOffice(RuntimeError):
     """Nici Microsoft Office, nici LibreOffice (încă) pe calculator."""
 
 
+OFFICE_EXT = {".doc", ".docx", ".rtf", ".odt", ".txt", ".docm", ".dot", ".dotx", ".xls", ".xlsx", ".xlsm", ".csv", ".ods",
+              ".ppt", ".pptx", ".odp"}  # ce știe OFFICE_PS să deschidă
+IMAGE_EXT = {".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tif", ".tiff", ".webp"}
+
+
+def svg_to_pdf(src: Path, dst: Path) -> Path:
+    """Desen SVG -> PDF cât desenul, vectorial, tipărit cu Edge."""
+    import html
+    import xml.etree.ElementTree as ET
+    try:
+        root = ET.fromstring(src.read_bytes())
+    except (ET.ParseError, ValueError, LookupError):
+        root = None
+    if root is None or root.tag.split("}")[-1] != "svg":
+        raise ValueError("fișierul nu e un SVG întreg")
+    hrefs = [v for e in root.iter() if str(e.tag).split("}")[-1] == "image" for k, v in e.attrib.items() if k.split("}")[-1] == "href"]
+    if any(not v.strip().startswith(("data:", "#")) for v in hrefs):  # Edge nu încarcă fișiere străine dintr-o imagine
+        import deps
+        if not deps.soffice():
+            raise NeedOffice("Desenul folosește imagini din alte fișiere și cere LibreOffice. " + NEED_OFFICE)
+        deps.office_to_pdf(src, dst, fx_sign.STATE)
+        return dst
+
+    def px(v):
+        m = re.fullmatch(r"\s*([\d.]+(?:e[+-]?\d+)?)\s*(px|pt|pc|mm|cm|in)?\s*", v or "", re.I)
+        try:
+            return float(m[1]) * {"pt": 4 / 3, "pc": 16, "mm": 96 / 25.4, "cm": 96 / 2.54, "in": 96}.get((m[2] or "").lower(), 1) if m else 0
+        except ValueError:
+            return 0
+    try:
+        vw, vh = [float(x) for x in re.split(r"[\s,]+", (root.get("viewBox") or "").strip())][2:4]
+    except ValueError:
+        vw = vh = 0
+    w, h = px(root.get("width")), px(root.get("height"))
+    if vw > 0 and vh > 0:
+        w, h = (w or (h * vw / vh if h else vw)), (h or (w * vh / vw if w else vh))
+    w, h = w or 300, h or 150  # mărimea implicită din standard
+    k = min(1, 19000 / max(w, h))  # un PDF are cel mult 200 inch pe latură
+    w, h = max(1, w * k), max(1, h * k)
+    page = fx_sign.STATE / "url2pdf" / f"{os.getpid()}-{threading.get_ident()}-svg.html"
+    page.parent.mkdir(parents=True, exist_ok=True)
+    page.write_text(f"<!doctype html><meta charset='utf-8'><style>@page {{ size: {w:.2f}px {h:.2f}px; margin: 0 }} html, body {{ margin: 0 }} "
+                    f"img {{ position: absolute; top: 0; left: 0; width: {w:.2f}px; height: {h:.2f}px }}</style>"
+                    f"<img src='{html.escape(src.resolve().as_uri(), quote=True)}'>", encoding="utf-8")
+    try:
+        _edge_pdf(page.as_uri(), dst)
+    finally:
+        page.unlink(missing_ok=True)
+    return dst
+
+
 def office_one(src: Path, dst: Path) -> Path:
-    """Un document Office -> PDF: cu Microsoft Office dacă e instalat, altfel (sau dacă Office dă greș) cu LibreOffice.
-    NeedOffice când nu e niciunul; altă excepție, cu mesajul convertorului, când conversia nu a mers."""
+    """Un document -> PDF. Desenele, pozele și paginile HTML se fac aici, fără alt program; documentele Office cu
+    Microsoft Office dacă e instalat, altfel (sau dacă Office dă greș) cu LibreOffice; restul doar cu LibreOffice.
+    NeedOffice când programul de care e nevoie lipsește; altă excepție, cu mesajul convertorului, când conversia nu a mers."""
     import deps
+    ext = src.suffix.lower()
+    if ext == ".svg":
+        return svg_to_pdf(src, dst)
+    if ext in (".html", ".htm"):
+        _edge_pdf(src.resolve().as_uri(), dst)
+        return dst
+    if ext in IMAGE_EXT:
+        os.replace(from_images("", {"files": [str(src)]})["out"], dst)
+        return dst
+    if ext not in OFFICE_EXT:  # Visio, Publisher, ODG...: Microsoft Office nu le face prin OFFICE_PS
+        if not deps.soffice():
+            raise NeedOffice(NEED_OFFICE)
+        deps.office_to_pdf(src, dst, fx_sign.STATE)
+        return dst
     if _MS_OFFICE["ok"] is None:
         _MS_OFFICE["ok"] = deps.ms_office()
     if not _MS_OFFICE["ok"] and not deps.soffice():
@@ -344,15 +412,11 @@ def office_one(src: Path, dst: Path) -> Path:
 
 def office_to_pdf(path, f):
     """Word / Excel / PowerPoint (și ODT, RTF, TXT, CSV) -> PDF. Cu Microsoft Office dacă e instalat (fidel 100%),
-    altfel cu LibreOffice, pornit fără fereastră (soffice.com --headless): nimic de apăsat nicăieri."""
-    import deps
+    altfel cu LibreOffice, pornit fără fereastră (soffice.com --headless): nimic de apăsat nicăieri.
+    La „Orice fișier”, și desene SVG, poze, pagini HTML (fără alt program), Visio, Publisher... (cu LibreOffice)."""
     files = [p for p in f.get("files") or [] if p]
     if not files:
         raise ValueError("Alege fișierele Word, Excel sau PowerPoint.")
-    if _MS_OFFICE["ok"] is None:
-        _MS_OFFICE["ok"] = deps.ms_office()
-    if not _MS_OFFICE["ok"] and not deps.soffice():
-        raise RuntimeError(NEED_OFFICE)
     outs, errors = [], []
     for p in files:
         src = Path(p)
@@ -363,9 +427,7 @@ def office_to_pdf(path, f):
         try:
             office_one(src, dst)
             outs.append(str(dst))
-        except NeedOffice:
-            raise RuntimeError(NEED_OFFICE)
-        except Exception as e:
+        except Exception as e:  # și NeedOffice: celelalte fișiere se convertesc oricum
             errors.append(f"{src.name}: {e}")
     if not outs:
         raise RuntimeError("; ".join(errors))

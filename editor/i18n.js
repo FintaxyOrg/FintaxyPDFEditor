@@ -26,7 +26,8 @@ const EN = {
   'Textele de acoperit (despărțite prin ;)': 'Texts to cover (separated by ;)', 'ex. TEST SRL; RO49AAAA1B31007593840000': 'e.g. TEST SRL; RO49AAAA1B31007593840000',
   'Înlocuiește un text peste tot în document, cu același font.': 'Replaces a text everywhere in the document, with the same font.',
   'Ține cont de litere mari / mici': 'Match case',
-  'Orice document pe care îl deschide LibreOffice.': 'Any document LibreOffice can open.',
+  'Documente Office, desene SVG, poze, pagini HTML și orice deschide LibreOffice.': 'Office documents, SVG drawings, photos, HTML pages and anything LibreOffice opens.',
+  'Pagina e cât desenul.': 'The page is the size of the drawing.', 'Fișierele SVG': 'SVG files',
   'Alege un fișier PDF, Word sau Markdown.': 'Choose a PDF, Word or Markdown file.',
   'Fișierele HTML': 'HTML files','Fișierele Markdown': 'Markdown files', 'Adresa paginii': 'Page address',
   'Pagina e tipărită în PDF, lângă documentul deschis.': 'The page is printed to PDF, next to the open document.',
@@ -403,7 +404,7 @@ const EN = {
   'Tabelele din PDF, câte o foaie pentru fiecare; sumele devin numere.': 'The PDF tables, one sheet each; amounts become numbers.',
   'Format': 'Format', 'Calitate': 'Quality', 'Pentru ecran (100 dpi)': 'For screen (100 dpi)', 'Normală (150 dpi)': 'Normal (150 dpi)', 'Pentru tipar (300 dpi)': 'For print (300 dpi)',
   'PDF → Text': 'PDF → Text', 'Word, Excel, PowerPoint → PDF': 'Word, Excel, PowerPoint → PDF', 'Cu Microsoft Office instalat pe calculator.': 'With Microsoft Office installed on the computer.',
-  'Fișierele': 'Files', 'Orice fișier → PDF (cu LibreOffice)': 'Any file → PDF (with LibreOffice)', 'Poze sau scanări, câte una pe pagină.': 'Photos or scans, one per page.',
+  'Fișierele': 'Files', 'Orice fișier → PDF': 'Any file → PDF', 'Poze sau scanări, câte una pe pagină.': 'Photos or scans, one per page.',
   'Imaginile': 'Images', 'Pagina': 'Page', 'Cât imaginea': 'Image size', 'Pentru PDF-uri care nu se deschid bine.': 'For PDFs that do not open properly.',
   'Are nevoie de Stirling PDF instalat': 'Needs Stirling PDF installed',
   'Unealta asta vine din Stirling PDF (gratuit), care nu e instalat pe calculatorul ăsta. Instalează-l de pe stirlingpdf.com sau cu comanda de mai jos, apoi redeschide PDF Sign.':
