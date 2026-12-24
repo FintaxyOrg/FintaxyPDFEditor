@@ -6,6 +6,7 @@ Un singur server pentru toate ferestrele (portul și tokenul în app.json); se o
 închide ultima fereastră. Comentariile „pentru AI” pleacă la aplicația aleasă în editor (Claude Code,
 Claude, ChatGPT, Gemini sau doar în clipboard), alegerea rămâne ținută minte în settings.json.
 """
+import functools
 import json
 import os
 import subprocess
@@ -164,8 +165,10 @@ def current_ai() -> str:
         return "claude"
 
 
+@functools.lru_cache(maxsize=1)
 def app_version() -> str:
-    """Versiunea aplicației: version.txt lângă PDF Sign.exe (portabil) sau plugin.json (din cod)."""
+    """Versiunea aplicației: version.txt lângă PDF Sign.exe (portabil) sau plugin.json (din cod). Citită o singură dată:
+    dacă fișierele se actualizează cât rulează, rămâne versiunea pornită."""
     here = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent
     try:
         if getattr(sys, "frozen", False):

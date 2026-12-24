@@ -63,6 +63,7 @@ button.secondary:hover { background: #f6f7fa; }
   display: flex; align-items: center; justify-content: center; }
 .rail button:hover { background: #f1f3f7; }
 .rail button.on { background: var(--accent); color: #fff; box-shadow: 0 4px 12px rgba(47, 107, 255, .3); }
+.rail .ver { margin-top: auto; font-size: 11px; line-height: 16px; color: var(--muted); cursor: default; }
 .rail-sep { width: 22px; height: 1px; background: var(--line); margin: 4px 0; }
 .ctxbar { position: fixed; top: calc(var(--top) + 10px); left: calc(var(--rail) + var(--dock) / 2 + 50%); transform: translateX(-50%); z-index: 24;
   display: flex; align-items: center; gap: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px;

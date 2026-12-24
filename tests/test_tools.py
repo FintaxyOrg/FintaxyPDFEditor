@@ -94,6 +94,8 @@ def editor_tests():
     print("\n== A. editorul ==")
     S = "editor"
     info = get("info")
+    want = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
+    record(S, "versiunea arătată în editor e cea care rulează", info.get("version") == want and b'id="ver"' in urllib.request.urlopen(f"{BASE}/?t=test", timeout=10).read(), info)
     record(S, "server pornit, aplicația separată", info.get("standalone") is True, info)
     doc = fresh("editor.pdf")
     d = get("doc", path=str(doc))
