@@ -178,6 +178,18 @@ def close_windows():
         time.sleep(3)
 
 
+def running(folder: Path, name: str = "", by_command: bool = False) -> int:
+    """Câte procese rulează din folder (sau îl au în linia de comandă)."""
+    where = "CommandLine" if by_command else "ExecutablePath"
+    ps = f"@(Get-CimInstance Win32_Process -Filter \"Name<>'powershell.exe'\" | Where-Object {{ $_.Name -like '{name}*' -and $_.{where} -like '*{folder}*' }}).Count"
+    r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True)
+    return int(r.stdout.strip() or 0)
+
+
+def files(folder: Path) -> dict:
+    return {str(x.relative_to(folder)): x.stat().st_size for x in folder.rglob("*") if x.is_file()}
+
+
 def installer_done(folder: Path) -> bool:
     """Așteaptă să se termine instalatorul pornit la închiderea aplicației, după proces, nu după un timp fix: pe un
     calculator încărcat durează și câteva minute. Abia atunci sunt șterse resturile, scris jurnalul și eliberat kitul."""
@@ -256,6 +268,8 @@ def kit():
         why = why.read_text(encoding="utf-8", errors="replace") if why.exists() else "fără jurnal"
         check("motivul e în jurnal", "deschis" in why, why)
 
+        check("copia pregătită nu rămâne pe disc", [x.name for x in app.parent.iterdir()] == [app.name], [x.name for x in app.parent.iterdir()])
+
         print("== cap-coadă: „Actualizează acum” ==")
         r = wait(lambda: api("update/now", {"id": "x", "path": str(doc)}), 10)
         check("cererea e primită", bool(r and r.get("ok")), r)
@@ -265,6 +279,27 @@ def kit():
         check("se instalează", version() == want, version())
         check("se redeschide singură", wait(lambda: api("info").get("version") == want, 60))
         close_windows()
+        wait(lambda: p.poll() is not None and not running(app), 60)
+
+        print("== cap-coadă: redeschisă și închisă din nou în timpul instalării ==")
+        old()
+        p = launch()
+        wait(lambda: api("ping", {"id": "test"}).get("update") == want, 60)
+        api("bye", {"id": "test"})
+        close_windows()
+        wait(lambda: p.poll() is not None, 60)
+        p = launch()
+        wait(lambda: running(state, "msedge", True), 20)
+        close_windows()
+        check("aplicația se oprește din nou", wait(lambda: p.poll() is not None, 60))
+        both = running(state)
+        check("al doilea instalator pornește peste primul (cazul de verificat)", both == 2, both)
+        check("instalatoarele termină", installer_done(state))
+        check("versiunea nouă e instalată", version() == want, version())
+        check("aplicația e întreagă, fișier cu fișier", files(app) == files(dist / "PDF Sign"),
+              sorted(set(files(dist / "PDF Sign").items()) ^ set(files(app).items()))[:6])
+        check("fără resturi lângă ea și fără erori", [x.name for x in app.parent.iterdir()] == [app.name] and not (state / "update" / "install.log").exists(),
+              [x.name for x in app.parent.iterdir()])
     finally:
         # întâi aplicația, cu forța: închisă obișnuit după o eroare, ar porni încă o instalare
         ps = f"Get-Process -Name 'PDF Sign' -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -like '{app}\\*' }} | Stop-Process -Force"
