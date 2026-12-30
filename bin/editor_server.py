@@ -16,6 +16,7 @@ import hashlib
 import http.server
 import io
 import json
+import math
 import mimetypes
 import os
 import re
@@ -326,6 +327,32 @@ def page_runs(path: str, n: int) -> list:
                 lines.append({"text": "".join(sg["text"] for sg in segs), "raw": raw,
                               "bbox": [box.x0, box.y0, box.x1, box.y1], "segments": segs})
         return lines
+
+
+def safe_url(uri: str) -> bool:
+    """Doar adrese web și de email. Un PDF poate avea și linkuri care pornesc programe sau scripturi: acelea nu se deschid."""
+    return bool(re.fullmatch(r"(https?://|mailto:)[^\s\x00-\x1f\x7f]+", uri or "", re.I))
+
+
+def page_links(path: str, n: int) -> list:
+    """Linkurile de pe pagină, cu locul lor în pagina cum se vede: {rect, page, y} spre altă pagină a documentului
+    (y = None când linkul spune doar pagina) sau {rect, uri} spre o adresă web ori de email."""
+    out = []
+    with LOCK:
+        doc = view_doc(path)
+        page = doc[n - 1]  # linkurile țin doar o legătură slabă la pagină: fără variabilă, ar dispărea sub ele
+        link = page.first_link
+        while link:
+            r = link.rect
+            it = {"rect": [r.x0, r.y0, r.x1, r.y1]}
+            if not link.is_external:
+                pno, _x, y = doc.resolve_link(link.uri)  # -1 = ținta nu există (pagină ștearsă, nume lipsă)
+                if 0 <= pno < len(doc):
+                    out.append({**it, "page": pno + 1, "y": y if math.isfinite(y) else None})
+            elif safe_url(link.uri):
+                out.append({**it, "uri": link.uri})
+            link = link.next
+    return out
 
 
 def font_bytes(path: str, ref: str):
@@ -1013,6 +1040,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send(200, "image/png", print_png(q["id"], int(q["n"]), int(q.get("dpi", 300))), cache=True)
             if path == "/api/runs":
                 return self.json(page_runs(q["path"], int(q["n"])))
+            if path == "/api/links":
+                return self.json(page_links(q["path"], int(q["n"])))
             if path == "/api/fields":
                 with LOCK:
                     return self.json([] if is_xfa_view(q["path"]) else fx_sign.form_fields(open_doc(q["path"])[int(q["n"]) - 1]))
@@ -1471,6 +1500,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if path == "/api/lib/save":
                 res = save_upload(b)
                 return self.json(res, 200 if res.get("ok") else 409)
+            if path == "/api/openlink":            # linkul web de pe o pagină, în browserul omului
+                if not safe_url(b.get("uri", "")):
+                    return self.json({"ok": False, "error": "Linkul ăsta nu se poate deschide de aici."}, 400)
+                os.startfile(b["uri"])  # noqa: S606 - doar http(s) și mailto (safe_url)
+                return self.json({"ok": True})
             if path == "/api/open":
                 p = b["path"]
                 if b.get("how") == "explorer":

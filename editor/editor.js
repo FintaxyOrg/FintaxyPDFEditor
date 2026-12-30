@@ -99,7 +99,7 @@ function toast(text, opts = {}) {
 // ---------- starea ----------
 const S = {
   doc: null, pages: [], scale: 1, zoom: 1, tool: 'select', lib: [], sig: '', sigW: 113, fs: 11, color: '#141720', bold: false,
-  items: [], sel: null, comments: [], runs: {}, uid: 0, pop: null, cur: 1, spec: null, sigQuery: '',
+  items: [], sel: null, comments: [], runs: {}, links: {}, uid: 0, pop: null, cur: 1, spec: null, sigQuery: '',
   app: { standalone: false, apps: [], ai: '' }, // aplicația separată (desktop.py): comentariile merg la o aplicație AI
 }
 
@@ -177,6 +177,7 @@ async function openDoc(path, page) {
   S.sel = null
   S.runs = {}
   S.fields = {}
+  S.links = {}
   buildPages()
   renderDocBar()
   refreshAttach()
@@ -202,6 +203,7 @@ function buildPages() {
       loadImg(p)
       if (S.tool === 'edit') ensureRuns(p)
       if (S.doc.fields) ensureFields(p)
+      ensureLinks(p)
     }
   }, { root: main, rootMargin: '800px 0px' })
   S.pages = S.doc.pages.map((pg, i) => {
@@ -246,6 +248,7 @@ function layout() {
     p.el.style.height = `${p.h * S.scale}px`
     if (p.want) loadImg(p)
     for (const r of Array.isArray(S.runs[p.n]) ? S.runs[p.n] : []) placeRun(r)
+    for (const l of Array.isArray(S.links[p.n]) ? S.links[p.n] : []) placeLink(l)
   }
   S.items.forEach(place)
   S.comments.forEach(placeComment)
@@ -549,6 +552,41 @@ function placeField(it) {
   const hgt = y1 - y0
   Object.assign(it.el.style, { left: `${x0 * k}px`, top: `${y0 * k}px`, width: `${(x1 - x0) * k}px`, height: `${hgt * k}px`,
     fontSize: `${(it.fs || Math.max(6, Math.min(11, it.multiline ? 10 : hgt * 0.62))) * k}px` })
+}
+
+// ---------- linkurile din PDF ----------
+// Pagina e o imagine, deci linkurile ei se pun deasupra, ca zone de apăsat: spre altă pagină sau spre o adresă web.
+// Merg doar cu unealta „Selectează” (editor.css); cu celelalte, clicul pune semnătura, textul sau comentariul.
+async function ensureLinks(p) {
+  if (S.links[p.n]) return
+  S.links[p.n] = 'loading'
+  const doc = S.doc
+  try {
+    const links = await api('links', { path: PATH, n: p.n })
+    if (doc !== S.doc) return
+    S.links[p.n] = links
+    for (const l of links) {
+      l.el = h('div', { class: 'plink', role: 'link', title: l.uri || `Pagina ${l.page}` })
+      l.el.addEventListener('click', e => { e.stopPropagation(); select(null); closePop(); followLink(l) })
+      placeLink(l)
+    }
+    p.layer.prepend(...links.map(l => l.el)) // sub semnături, texte și câmpuri
+  } catch {
+    if (doc === S.doc) S.links[p.n] = null // se cer din nou când pagina revine pe ecran
+  }
+}
+function placeLink(l) {
+  const k = S.scale
+  const [x0, y0, x1, y1] = l.rect
+  Object.assign(l.el.style, { left: `${x0 * k}px`, top: `${y0 * k}px`, width: `${(x1 - x0) * k}px`, height: `${(y1 - y0) * k}px` })
+}
+function followLink(l) {
+  if (l.uri) return post('openlink', { uri: l.uri }).catch(err => toast(err.message, { err: true }))
+  const p = S.pages[l.page - 1]
+  if (!p) return
+  // direct, fără derulare lină: la un salt de zeci de pagini s-ar încărca toate cele de pe drum
+  const y = Math.max(0, Math.min(l.y || 0, p.h)) * S.scale
+  main.scrollTop += p.el.getBoundingClientRect().top - main.getBoundingClientRect().top + y - 12
 }
 
 // ---------- editarea textului existent ----------
@@ -1974,7 +2012,7 @@ function renderDocBar() {
 const fillLabel = d => d.signed ? 'Completează o copie' : 'Completează'
 // Pagina formularului e o imagine: cine apasă pe un câmp sau pe un buton al ei (VALIDARE, +) află de unde merge
 let press = null, hint = null
-main.addEventListener('pointerdown', e => { press = e.button === 0 && e.target.closest('.page') && !e.target.closest('.pin, .item, button') ? [e.clientX, e.clientY] : null })
+main.addEventListener('pointerdown', e => { press = e.button === 0 && e.target.closest('.page') && !e.target.closest('.pin, .item, .plink, button') ? [e.clientX, e.clientY] : null })
 main.addEventListener('pointerup', e => {
   if (!press || !S.doc?.xfaFill || S.tool !== 'select' || hint?.isConnected || Math.hypot(e.clientX - press[0], e.clientY - press[1]) > 4) return
   hint = toast(S.doc.signed ? 'Formularul e semnat, deci butoanele lui sunt oprite.' : 'Câmpurile și butoanele formularului merg după „Completează”.', { action: { label: fillLabel(S.doc), fn: () => openLive(PATH) } })

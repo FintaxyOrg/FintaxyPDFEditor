@@ -136,6 +136,11 @@ body[data-lang=en] .item .txt:empty::before { content: 'Type here'; }
 .item .grip { top: -15px; left: -15px; cursor: move; }
 .item:hover .x, .item.sel .x, .item:hover .grip, .item.sel .grip { display: flex; }
 
+/* linkurile din PDF: zone de apăsat peste imaginea paginii, doar cu unealta „Selectează” */
+.plink { position: absolute; border-radius: 3px; cursor: pointer; }
+.plink:hover { box-shadow: 0 0 0 2px rgba(47, 107, 255, .35); }
+body:not([data-tool=select]) .plink { display: none; }
+
 /* editarea textului existent */
 .run { position: absolute; border-radius: 2px; cursor: text; }
 body:not([data-tool=edit]) .run { display: none; }
@@ -367,7 +372,7 @@ body[data-tool=sigbox] .page { cursor: crosshair; }
   .sheet > svg { display: block; flex: none; width: 100%; height: 100%; }
   /* paginile luate de pe ecran: fără ce e doar pentru lucru (numărul paginii, comentarii, selecția, butoanele) */
   #printRoot .page { box-shadow: none; }
-  #printRoot :is(.num, .pin, .zone, .run, .ghost, .x, .grip, .ffield:not(.changed)) { display: none !important; }
+  #printRoot :is(.num, .pin, .zone, .run, .plink, .ghost, .x, .grip, .ffield:not(.changed)) { display: none !important; }
   #printRoot .item.sel { outline: none; }
   #printRoot .txt:empty::before { content: none; }
   #printRoot :is(.editbox, .ffield) { box-shadow: none !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }

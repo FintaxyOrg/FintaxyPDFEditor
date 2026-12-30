@@ -84,6 +84,28 @@ def fresh(name, src="contract.pdf"):
     return target
 
 
+def link_pdf(p: Path) -> Path:
+    """3 pagini; pe prima, câte un link de fiecare fel."""
+    d = fitz.open()
+    for i in range(3):
+        d.new_page(width=600, height=800).insert_text((50, 100), f"Pagina {i + 1}")
+    q = d[0]
+    q.insert_link({"kind": fitz.LINK_GOTO, "from": fitz.Rect(50, 80, 150, 110), "page": 2, "to": fitz.Point(0, 300)})
+    q.insert_link({"kind": fitz.LINK_URI, "from": fitz.Rect(50, 120, 150, 140), "uri": "https://www.anaf.ro/x?a=1"})
+    q.insert_link({"kind": fitz.LINK_URI, "from": fitz.Rect(50, 145, 150, 155), "uri": "mailto:test@example.com"})
+    q.insert_link({"kind": fitz.LINK_LAUNCH, "from": fitz.Rect(50, 160, 150, 180), "file": "C:/Windows/System32/calc.exe"})
+    q.insert_link({"kind": fitz.LINK_GOTOR, "from": fitz.Rect(50, 200, 150, 220), "file": "alt.pdf", "page": 0, "to": fitz.Point(0, 0)})
+    q.insert_link({"kind": fitz.LINK_URI, "from": fitz.Rect(50, 240, 150, 260), "uri": "javascript:alert(1)"})
+    d.xref_set_key(d.pdf_catalog(), "Dests", f"<</tinta [{d[1].xref} 0 R /XYZ 0 700 0]>>")
+    for y, act in ((500, "/Dest/tinta"), (450, "/Dest/lipsa"), (400, "/A<</S/JavaScript/JS(app.alert(1))>>")):
+        x = d.get_new_xref()
+        d.update_object(x, f"<</Type/Annot/Subtype/Link/Rect[50 {y} 150 {y + 20}]{act}>>")
+        d.xref_set_key(q.xref, "Annots", d.xref_get_key(q.xref, "Annots")[1][:-1] + f" {x} 0 R]")
+    p.parent.mkdir(parents=True, exist_ok=True)
+    d.save(str(p))
+    return p
+
+
 def b64file(p: Path, mime="application/octet-stream"):
     return {"name": p.name, "type": mime, "b64": base64.b64encode(p.read_bytes()).decode()}
 
@@ -106,6 +128,25 @@ def editor_tests():
     lines = runs.get("lines") if isinstance(runs, dict) else runs
     record(S, "rândurile de text sunt citite pentru editare", bool(lines) and any("Pagina 1" in json.dumps(x, ensure_ascii=False) for x in lines),
            str(runs)[:200])
+
+    # linkurile din PDF: spre pagini (direct și pe nume), spre web; cele care pornesc programe sau scripturi nu apar
+    lk = link_pdf(DOCS / "linkuri.pdf")
+    got = get("links", path=str(lk), n=1)
+    record(S, "linkuri: ținta directă, cu pagina și poziția", {"rect": [50, 80, 150, 110], "page": 3, "y": 300} in got, got)
+    record(S, "linkuri: ținta pe nume", any(x.get("page") == 2 and x["y"] == 100 for x in got), got)
+    record(S, "linkuri: adresa web", [x["uri"] for x in got if "uri" in x] == ["https://www.anaf.ro/x?a=1", "mailto:test@example.com"], got)
+    record(S, "linkuri: programe, fișiere, scripturi și ținte lipsă lăsate afară", len(got) == 4, got)
+    bad = [post("openlink", uri=u) for u in ("file:///C:/Windows/System32/calc.exe", "C:\\Windows\\System32\\calc.exe", "javascript:alert(1)", "ms-settings:", "", "https://a b", "https://a\n")]
+    record(S, "linkuri: doar http(s) și mailto se deschid", all(b.get("ok") is False for b in bad), bad)
+    with fitz.open(str(lk)) as dd:
+        dd[0].set_rotation(90)
+        dd[2].set_rotation(90)
+        dd.save(str(DOCS / "linkuri-rotit.pdf"))
+    rot = get("links", path=str(DOCS / "linkuri-rotit.pdf"), n=1)
+    record(S, "linkuri: locul lor pe o pagină rotită", rot[0]["rect"] == [690, 50, 720, 150] and rot[0]["page"] == 3 and rot[0]["y"] == 0, rot)
+    org = post("organize", path=str(lk), pages=[{"n": 1, "rot": 0}, {"n": 3, "rot": 0}])
+    got = get("links", path=org.get("out", ""), n=1)
+    record(S, "linkuri: după ștergerea unei pagini, ținta rămasă e la noul ei număr", [x["page"] for x in got if "page" in x] == [2], got)
 
     # semnătură nouă în bibliotecă, din „poza” semnăturii pe hârtie
     up = post("lib/process", b64=base64.b64encode((DOCS / "semnatura-hartie.jpg").read_bytes()).decode(), filename="IMG_0001.jpg", color="blue")

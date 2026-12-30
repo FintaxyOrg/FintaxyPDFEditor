@@ -9,6 +9,7 @@ export function setLang(l) {
 }
 
 const EN = {
+  'Linkul ăsta nu se poate deschide de aici.': 'This link cannot be opened from here.',
   'Claude · panou': 'Claude · sidebar', 'Altele': 'Others', 'Altă aplicație AI (rămâne ținută minte)': 'Another AI app (remembered)',
   'Componente': 'Components', 'Vezi starea componentelor': 'See component status',
   'Unealta asta face parte din pachetul Stirling, care se instalează singur în fundal la prima pornire. Încearcă din nou în câteva minute.':
