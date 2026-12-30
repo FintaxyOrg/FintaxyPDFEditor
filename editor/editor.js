@@ -787,8 +787,11 @@ main.addEventListener('pointermove', e => {
   if (!zone) return
   const b = ptAt(zone.p, e)
   zone.rect = [Math.max(0, Math.min(zone.a.x, b.x)), Math.max(0, Math.min(zone.a.y, b.y)), Math.min(zone.p.w, Math.max(zone.a.x, b.x)), Math.min(zone.p.h, Math.max(zone.a.y, b.y))]
-  const k = S.scale
-  Object.assign(zone.el.style, { left: `${zone.rect[0] * k}px`, top: `${zone.rect[1] * k}px`, width: `${(zone.rect[2] - zone.rect[0]) * k}px`, height: `${(zone.rect[3] - zone.rect[1]) * k}px` })
+  // în procente din pagină, nu în pixeli: caseta rămâne pe loc când pagina se redimensionează (de ex. la locul semnăturii,
+  // panoul de semnare e ascuns cât tragi și revine după, iar pagina se îngustează)
+  const [x0, y0, x1, y1] = zone.rect
+  const pc = (v, of) => `${(v / of * 100).toFixed(3)}%`
+  Object.assign(zone.el.style, { left: pc(x0, zone.p.w), top: pc(y0, zone.p.h), width: pc(x1 - x0, zone.p.w), height: pc(y1 - y0, zone.p.h) })
 })
 main.addEventListener('pointerup', () => {
   if (!zone) return
