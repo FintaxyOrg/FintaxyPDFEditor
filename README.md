@@ -10,6 +10,7 @@ Aplicație Windows pentru semnat și editat PDF-uri:
 - **unelte PDF direct în aplicație**: unire, împărțire, extragere și ștergere de pagini, comprimare, PDF → Word / Excel / imagini / text, imagini → PDF, Word / Excel → PDF (cu Microsoft Office), parolă, watermark, numere de pagină, aplatizare, validarea semnăturii, reparare;
 - **validare și semnare declarații**: XML-ul unei declarații (D100, D112, D300, D390, D394…) e verificat cu validatorul oficial al ANAF, adus și ținut la zi de aplicație; se face PDF-ul și îl semnezi cu certificatul din Windows;
 - **căutare globală Ctrl+K**: orice unealtă sau acțiune, scrisă cu sau fără diacritice;
+- **linkurile din PDF** merg la clic (cu unealta „Selectează”): spre altă pagină sau spre o adresă web, care se deschide în browserul tău; adresa se vede când ții mouse-ul pe link;
 - **printare** (butonul cu imprimanta sau **Ctrl+P**): doar paginile documentului, câte una pe foaie, întregi pe hârtia aleasă, cu semnăturile puse și nesalvate încă, fără bara editorului și fără data sau adresa browserului;
 - **OCR** (text căutabil peste scanări, română + engleză), **redactare** (textul e scos din PDF) și **caută și înlocuiește**, toate fără nimic instalat;
 - **chat cu Claude în editor** (butonul cu steluțe din stânga sau tasta **A**): Claude vede PDF-ul deschis și pagina pe care ești; orice scriere de fișiere îți cere acordul. Merge prin ACP (Agent Client Protocol), ca „Ask AI” din Fintaxy CRM, pe abonamentul tău Claude;
